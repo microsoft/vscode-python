@@ -85,3 +85,19 @@ pipelines:
           lastModifiedDate: 2026-11-20
         spotbugs:
           lastModifiedDate: 2026-11-20
+  28998:
+    retail:
+      source:
+        eslint:
+          lastModifiedDate: 2026-12-01
+        psscriptanalyzer:
+          lastModifiedDate: 2026-12-01
+        armory:
+          lastModifiedDate: 2026-12-01
+        accessibilityinsights:
+          lastModifiedDate: 2026-12-01
+      binary:
+        binskim:
+          lastModifiedDate: 2026-12-01
+        spotbugs:
+          lastModifiedDate: 2026-12-01
