@@ -61,7 +61,8 @@ parameters:
     default:
       - task: UsePythonVersion@0
         inputs:
-          versionSpec: '3.10'
+          # Python 3.10 is not cached on the hosted macOS image.
+          versionSpec: '3.11'
           addToPath: true
           architecture: 'x64'
         displayName: Select Python version
