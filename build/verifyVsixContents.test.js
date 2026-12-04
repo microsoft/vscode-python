@@ -53,6 +53,31 @@ test('reports missing runtime entrypoints and walkthrough assets', () => {
     ]);
 });
 
+test('checks both local theme icon assets referenced by contributions', () => {
+    const value = {
+        main: './out/client/extension',
+        contributes: {
+            commands: [
+                {
+                    icon: {
+                        dark: 'resources/dark/repl.svg',
+                        light: 'resources/light/repl.svg',
+                    },
+                },
+            ],
+        },
+    };
+
+    assert.deepStrictEqual(
+        findMissingPackageFiles([
+            'package.json',
+            'out/client/extension.js',
+            'resources/dark/repl.svg',
+        ], value),
+        ['resources/light/repl.svg'],
+    );
+});
+
 test('ignores external media URLs and codicon identifiers', () => {
     const value = {
         main: './out/client/extension',
