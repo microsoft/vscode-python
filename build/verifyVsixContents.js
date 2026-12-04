@@ -6,7 +6,7 @@
 const fs = require('fs');
 
 function normalizePackagePath(value) {
-    return value.replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/{2,}/g, '/');
+    return value.replace(/\\\\/g, '/').replace(/^\\.\\/+/, '').replace(/\\/{2,}/g, '/');
 }
 
 function addLocalFile(requiredFiles, value, appendJavaScriptExtension = false) {
@@ -14,12 +14,12 @@ function addLocalFile(requiredFiles, value, appendJavaScriptExtension = false) {
         return;
     }
 
-    if (/^[a-z][a-z\d+.-]*:/i.test(value) || value.startsWith('$(')) {
+    if (/^[a-z][a-z\\d+.-]*:/i.test(value) || value.startsWith('$(')) {
         return;
     }
 
     let normalized = normalizePackagePath(value);
-    if (appendJavaScriptExtension && !/\.[^/]+$/.test(normalized)) {
+    if (appendJavaScriptExtension && !/\\.[^/]+$/.test(normalized)) {
         normalized += '.js';
     }
     requiredFiles.add(normalized);
@@ -34,7 +34,7 @@ function collectRequiredPackagePaths(manifest) {
     addLocalFile(requiredFiles, manifest.icon);
 
     if (typeof manifest.l10n === 'string' && manifest.l10n.length > 0) {
-        requiredDirectories.add(normalizePackagePath(manifest.l10n).replace(/\/+$/, '') + '/');
+        requiredDirectories.add(normalizePackagePath(manifest.l10n).replace(/\\/+$/, '') + '/');
     }
 
     function visitContributions(value) {
@@ -44,6 +44,13 @@ function collectRequiredPackagePaths(manifest) {
             for (const [key, child] of Object.entries(value)) {
                 if (['svg', 'markdown', 'image'].includes(key)) {
                     addLocalFile(requiredFiles, child);
+                } else if (key === 'icon') {
+                    if (typeof child === 'string') {
+                        addLocalFile(requiredFiles, child);
+                    } else if (child && typeof child === 'object' && !Array.isArray(child)) {
+                        // ThemeIcon values can reference separate local dark/light assets.
+                        Object.values(child).forEach((iconPath) => addLocalFile(requiredFiles, iconPath));
+                    }
                 } else {
                     visitContributions(child);
                 }
@@ -79,7 +86,7 @@ function findMissingPackageFiles(fileList, manifest) {
 
 if (require.main === module) {
     const manifest = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-    const fileList = fs.readFileSync(0, 'utf8').split(/\r?\n/);
+    const fileList = fs.readFileSync(0, 'utf8').split(/\\r?\\n/);
     const missing = findMissingPackageFiles(fileList, manifest);
 
     if (missing.length > 0) {
