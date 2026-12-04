@@ -86,21 +86,21 @@ export class TestItemIndex {
                 }
             });
 
+            if (!foundItem) {
+                traceError(`Falling back to tree search for test: ${runId}`);
+                foundItem = this.collectAllTestCases(testController).find((item) => item.id === vsId);
+            }
+
             if (foundItem) {
-                // Cache for future lookups
                 this.runIdToTestItem.set(runId, foundItem);
                 return foundItem;
-            } else {
-                // Clean up stale mapping
-                this.runIdToVSid.delete(runId);
-                this.vsIdToRunId.delete(vsId);
             }
+
+            this.runIdToVSid.delete(runId);
+            this.vsIdToRunId.delete(vsId);
         }
 
-        // Last resort: full tree search
-        traceError(`Falling back to tree search for test: ${runId}`);
-        const testCases = this.collectAllTestCases(testController);
-        return testCases.find((item) => item.id === vsId);
+        return undefined;
     }
 
     /**
