@@ -156,4 +156,7 @@ extends:
     ghCreateTag: false
     ghCreateRelease: false
     ghReleaseAddChangeLog: false
-    sourceAnalysisPool: VSEng-MicroBuildVSStable
+    sourceAnalysisPool:
+      name: AzurePipelines-EO
+      image: 1ESPT-Windows2022
+      os: windows
