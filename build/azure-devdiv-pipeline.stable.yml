@@ -1,0 +1,177 @@
+# Stable release pipeline for the Python extension.
+trigger:
+  branches:
+    include:
+      - 'release/*'
+pr: none
+
+resources:
+  repositories:
+    - repository: templates
+      type: github
+      name: microsoft/pylance-eng
+      ref: refs/heads/main
+      endpoint: Github-Pylance
+    - repository: translations
+      type: github
+      name: microsoft/vscode-python-extensions-loc
+      # Temporarily use dev while the localization force-push issue is resolved.
+      ref: refs/heads/dev
+      endpoint: Github-Pylance
+    - repository: localizationTools
+      type: github
+      name: microsoft/vscode-python-ci
+      ref: f078b68e968b56e0a22d6cf803bb241a6b094994
+      endpoint: Github-Pylance
+
+variables:
+  - name: TeamName
+    value: vscode-python
+  - name: NodeVersion
+    value: '22.21.1'
+  - name: AGENT_RESTRICT_EOL_NODE_VERSIONS
+    value: 'true'
+  - name: AZURE_ARTIFACTS_FEED
+    value: 'https://devdiv.pkgs.visualstudio.com/DevDiv/_packaging/Pylance_PublicPackages/npm/registry/'
+
+parameters:
+  - name: publishExtension
+    displayName: 🚀 Publish Extension
+    type: boolean
+    default: true
+
+  - name: petReleaseTag
+    displayName: PET stable release tag
+    type: string
+    default: release/2026.12
+
+  - name: buildPlatforms
+    type: object
+    default:
+      - name: Linux
+        vsceTarget: web
+      - name: Linux
+        vsceTarget: linux-arm64
+      - name: Linux
+        vsceTarget: linux-armhf
+      - name: Linux
+        vsceTarget: linux-x64
+      - name: Linux
+        vsceTarget: alpine-arm64
+      - name: Linux
+        vsceTarget: alpine-x64
+      - name: MacOS
+        vsceTarget: darwin-arm64
+      - name: MacOS
+        vsceTarget: darwin-x64
+      - name: Windows
+        vsceTarget: win32-arm64
+      - name: Windows
+        vsceTarget: win32-x64
+
+  - name: buildSteps
+    type: stepList
+    default:
+      - task: UsePythonVersion@0
+        inputs:
+          # Python 3.10 is not cached on the hosted macOS image.
+          versionSpec: '3.11'
+          addToPath: true
+          architecture: 'x64'
+        displayName: Select Python version
+
+      - script: python -m pip install -U pip
+        displayName: Upgrade pip
+
+      - script: python -m pip install wheel==0.47.0 nox==2026.7.11
+        displayName: Install wheel and nox
+
+      - script: npm ci
+        displayName: Install NPM dependencies
+
+      - script: nox --session install_python_libs
+        displayName: Install Python extension dependencies
+
+      - script: python ./build/update_package_file.py
+        displayName: Update telemetry in package.json
+
+      - script: npm run addExtensionPackDependencies
+        displayName: Update optional extension dependencies
+
+      - script: npx gulp prePublishBundle
+        displayName: Build
+
+      - bash: |
+          mkdir -p $(Build.SourcesDirectory)/python-env-tools/bin
+          chmod +x $(Build.SourcesDirectory)/python-env-tools/bin
+        displayName: Make Directory for python-env-tool binary
+
+      - bash: |
+          if [ "$(vsceTarget)" == "win32-x64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]x86_64-pc-windows-msvc"
+          elif [ "$(vsceTarget)" == "win32-arm64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]aarch64-pc-windows-msvc"
+          elif [ "$(vsceTarget)" == "linux-x64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]x86_64-unknown-linux-musl"
+          elif [ "$(vsceTarget)" == "linux-arm64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]aarch64-unknown-linux-gnu"
+          elif [ "$(vsceTarget)" == "linux-armhf" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]armv7-unknown-linux-gnueabihf"
+          elif [ "$(vsceTarget)" == "darwin-x64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]x86_64-apple-darwin"
+          elif [ "$(vsceTarget)" == "darwin-arm64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]aarch64-apple-darwin"
+          elif [ "$(vsceTarget)" == "alpine-x64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]x86_64-unknown-linux-musl"
+          elif [ "$(vsceTarget)" == "alpine-arm64" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]aarch64-unknown-linux-gnu"
+          elif [ "$(vsceTarget)" == "web" ]; then
+            echo "##vso[task.setvariable variable=buildTarget]x86_64-unknown-linux-musl"
+          else
+            echo "##vso[task.setvariable variable=buildTarget]x86_64-unknown-linux-musl"
+          fi
+        displayName: Set buildTarget variable
+
+      - task: DownloadPipelineArtifact@2
+        inputs:
+          buildType: 'specific'
+          project: 'DevDiv'
+          definition: 29005 # python-environment-tools DevDiv stable
+          buildVersionToDownload: 'latestFromBranch'
+          branchName: 'refs/tags/${{ parameters.petReleaseTag }}'
+          targetPath: '$(Build.SourcesDirectory)/python-env-tools/bin'
+          artifactName: 'bin-$(buildTarget)'
+          itemPattern: |
+            pet.exe
+            pet
+            ThirdPartyNotices.txt
+        displayName: Download python-environment-tools stable binary
+
+      - bash: |
+          ls -lf ./python-env-tools/bin
+          chmod +x ./python-env-tools/bin/pet*
+          ls -lf ./python-env-tools/bin
+        displayName: Set chmod for pet binary
+
+      - script: python -c "import shutil; shutil.rmtree('.nox', ignore_errors=True)"
+        displayName: Clean up Nox
+
+extends:
+  template: azure-pipelines/extension/stable.yml@templates
+  parameters:
+    buildPlatforms: ${{ parameters.buildPlatforms }}
+    buildSteps: ${{ parameters.buildSteps }}
+    standardizedVersioning: true
+    customNPMRegistry: $(AZURE_ARTIFACTS_FEED)
+    nodeVersion: $(NodeVersion)
+    publishExtension: ${{ parameters.publishExtension }}
+    teamName: $(TeamName)
+    ghCreateTag: true
+    ghCreateRelease: true
+    ghReleaseAddChangeLog: true
+    validationNotifyUsers: plseng@microsoft.com
+    sourceAnalysisPool:
+      name: AzurePipelines-EO
+      image: 1ESPT-Windows2022
+      os: windows
+    pullLocalization: true
