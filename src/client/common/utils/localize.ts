@@ -279,7 +279,7 @@ export namespace InterpreterQuickPickList {
 }
 
 export namespace OutputChannelNames {
-    export const LanguageServer = l10n.t('Python Language Server');
+    export const languageServer = l10n.t('Python Language Server');
     export const python = l10n.t('Python');
 }
 
