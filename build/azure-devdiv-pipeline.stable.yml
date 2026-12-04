@@ -40,10 +40,6 @@ parameters:
     type: boolean
     default: true
 
-  - name: petReleaseTag
-    displayName: PET stable release tag
-    type: string
-    default: release/2026.12
 
   - name: buildPlatforms
     type: object
@@ -137,8 +133,9 @@ parameters:
           buildType: 'specific'
           project: 'DevDiv'
           definition: 29005 # python-environment-tools DevDiv stable
-          buildVersionToDownload: 'latestFromBranch'
-          branchName: 'refs/tags/${{ parameters.petReleaseTag }}'
+          # Filter for successful official PET stable runs, not branch dry runs.
+          buildVersionToDownload: 'latest'
+          tags: pet-stable-release
           targetPath: '$(Build.SourcesDirectory)/python-env-tools/bin'
           artifactName: 'bin-$(buildTarget)'
           itemPattern: |
