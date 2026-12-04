@@ -92,3 +92,14 @@ test('ignores external media URLs and codicon identifiers', () => {
         [],
     );
 });
+
+test('normalizes dot prefixes and Windows path separators without duplicating extensions', () => {
+    const value = {
+        main: '.\\out\\client\\extension.js',
+    };
+
+    assert.deepStrictEqual(
+        findMissingPackageFiles(['package.json', 'out/client/extension.js'], value),
+        [],
+    );
+});
