@@ -622,6 +622,15 @@
                     "scope": "resource",
                     "type": "boolean"
                 },
+                "python.terminal.commandPrefix": {
+                    "default": [],
+                    "description": "%python.terminal.commandPrefix.description%",
+                    "items": {
+                        "type": "string"
+                    },
+                    "scope": "resource",
+                    "type": "array"
+                },
                 "python.terminal.executeInFileDir": {
                     "default": false,
                     "description": "%python.terminal.executeInFileDir.description%",
