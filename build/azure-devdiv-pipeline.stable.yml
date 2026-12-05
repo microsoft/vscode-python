@@ -14,9 +14,9 @@ resources:
       endpoint: Github-Pylance
     - repository: translations
       type: github
-      name: microsoft/vscode-python-extensions-loc
-      # Temporarily use dev while the localization force-push issue is resolved.
-      ref: refs/heads/dev
+      # Use the existing Python handbacks until they are available in the new drop.
+      name: microsoft/vscode-extensions-loc
+      ref: refs/heads/main
       endpoint: Github-Pylance
     - repository: localizationTools
       type: github
