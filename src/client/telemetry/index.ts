@@ -13,7 +13,7 @@ import { EnvironmentType, PythonEnvironment } from '../pythonEnvironments/info';
 import { TensorBoardPromptSelection } from '../tensorBoard/constants';
 import { EventName } from './constants';
 import type { UnitTestRunFailureCategory } from './constants';
-import type { TestTool } from './types';
+import type { EnvsExplicitFalseScope, TestTool } from './types';
 
 /**
  * Checks whether telemetry is supported.
@@ -359,7 +359,8 @@ export interface IEventNamePropertyMapping {
           "usinguserdefinedinterpreter" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "luabud" },
           "usingglobalinterpreter" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "luabud" },
           "isfirstsession" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "luabud" },
-          "usingenvironmentsextension" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "eduardovil" }
+          "usingenvironmentsextension" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "eduardovil" },
+          "envsexplicitfalsescope" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "eleanorjboyd" }
        }
      */
     [EventName.EDITOR_LOAD]: {
@@ -410,6 +411,23 @@ export interface IEventNamePropertyMapping {
          * If user has enabled the Python Environments extension integration
          */
         usingEnvironmentsExtension?: boolean;
+        /**
+         * Scope kinds explicitly setting python.useEnvironmentsExtension to false, even if overridden.
+         * 'none' excludes defaults; 'multiple' means more than one of user, workspace, or folder.
+         */
+        envsExplicitFalseScope?: EnvsExplicitFalseScope;
+    };
+    /**
+     * Reports explicit-false scopes after a python.useEnvironmentsExtension configuration change.
+     * This is a configuration notification, not proof of user intent or a changed integration decision.
+     */
+    /* __GDPR__
+       "environments_extension.setting_changed" : {
+          "envsexplicitfalsescope" : { "classification": "SystemMetaData", "purpose": "FeatureInsight", "owner": "eleanorjboyd" }
+       }
+     */
+    [EventName.ENVIRONMENTS_EXTENSION_SETTING_CHANGED]: {
+        envsExplicitFalseScope: EnvsExplicitFalseScope;
     };
     /**
      * Telemetry event sent when substituting Environment variables to calculate value of variables
@@ -1998,7 +2016,7 @@ export interface IEventNamePropertyMapping {
             "resolveOutcome": {"classification":"SystemMetaData","purpose":"FeatureInsight","comment":"Which code path resolved the environment in configure_python_environment.", "owner": "donjayamanne" },
             "envType": {"classification":"SystemMetaData","purpose":"FeatureInsight","comment":"The type of Python environment (e.g. venv, conda, system).", "owner": "donjayamanne" },
             "packageCount": {"classification":"SystemMetaData","purpose":"FeatureInsight","comment":"Number of packages requested for installation (install_python_packages only).", "owner": "donjayamanne" },
-            "installerType": {"classification":"SystemMetaData","purpose":"FeatureInsight","comment":"Which installer was used: pip or conda (install_python_packages only).", "owner": "donjayamanne" },
+            "installerType": {"classification":"SystemMetaData","purpose":"FeatureInsight","comment":"Package manager used: pip (including uv-backed pip), conda, poetry or unknown (install_python_packages only).", "owner": "donjayamanne" },
             "responsePackageCount": {"classification":"SystemMetaData","purpose":"FeatureInsight","comment":"Number of packages in the environment response (get_python_environment_details only).", "owner": "donjayamanne" }
        }
      */
@@ -2029,7 +2047,7 @@ export interface IEventNamePropertyMapping {
          */
         packageCount?: string;
         /**
-         * Which installer was used: pip or conda (install_python_packages only).
+         * Package manager used: pip (including uv-backed pip), conda, poetry or unknown.
          */
         installerType?: string;
         /**

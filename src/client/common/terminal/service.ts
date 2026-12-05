@@ -132,7 +132,7 @@ export class TerminalService implements ITerminalService, Disposable {
     ): Promise<TerminalShellExecution | undefined> {
         if (isPythonShell) {
             if (this.isReplReady) {
-                this.terminal?.sendText(commandLine);
+                this.sendPythonShellCommand(commandLine);
                 traceVerbose(`Python REPL sendText: ${commandLine}`);
             } else {
                 // Queue command to run once REPL is ready.
@@ -198,8 +198,18 @@ export class TerminalService implements ITerminalService, Disposable {
             const commandLine = this.pythonReplCommandQueue.shift();
             if (commandLine) {
                 traceVerbose(`Executing queued REPL command: ${commandLine}`);
-                this.terminal?.sendText(commandLine);
+                this.sendPythonShellCommand(commandLine);
             }
+        }
+    }
+
+    // Send PyREPL's carriage-return binding for Enter separately from the bracketed-paste sequence.
+    private sendPythonShellCommand(commandLine: string): void {
+        if (commandLine.startsWith('\u001b[200~') && commandLine.endsWith('\u001b[201~')) {
+            this.terminal?.sendText(commandLine, false);
+            this.terminal?.sendText('\r', false);
+        } else {
+            this.terminal?.sendText(commandLine);
         }
     }
 
@@ -262,6 +272,7 @@ export class TerminalService implements ITerminalService, Disposable {
             this.terminal = await ensureTerminalLegacy(this.options?.resource, {
                 name: this.options?.title || 'Python',
                 hideFromUser: this.options?.hideFromUser,
+                iconPath: this.options?.iconPath,
             });
             return;
         } else {
@@ -269,6 +280,7 @@ export class TerminalService implements ITerminalService, Disposable {
             this.terminal = this.terminalManager.createTerminal({
                 name: this.options?.title || 'Python',
                 hideFromUser: this.options?.hideFromUser,
+                iconPath: this.options?.iconPath,
             });
             this.terminalAutoActivator.disableAutoActivation(this.terminal);
 
