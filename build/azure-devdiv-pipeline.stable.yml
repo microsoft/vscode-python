@@ -153,6 +153,10 @@ parameters:
       - script: python -c "import shutil; shutil.rmtree('.nox', ignore_errors=True)"
         displayName: Clean up Nox
 
+      - script: git config --global core.autocrlf input
+        displayName: Preserve localization handback line endings
+        condition: and(succeeded(), eq(variables['Agent.OS'], 'Windows_NT'))
+
 extends:
   template: azure-pipelines/extension/stable.yml@templates
   parameters:
