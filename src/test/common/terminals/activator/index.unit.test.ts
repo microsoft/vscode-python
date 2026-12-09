@@ -3,7 +3,8 @@
 
 'use strict';
 
-import { assert } from 'chai';
+import { assert, use } from 'chai';
+import * as chaiAsPromised from 'chai-as-promised';
 import { queryObjects } from 'node:v8';
 import * as sinon from 'sinon';
 import * as TypeMoq from 'typemoq';
@@ -25,6 +26,8 @@ import * as extapi from '../../../../client/envExt/api.internal';
 import * as workspaceApis from '../../../../client/common/vscodeApis/workspaceApis';
 import * as extensionsApi from '../../../../client/common/vscodeApis/extensionsApi';
 import { createDeferred } from '../../../../client/common/utils/async';
+
+use(chaiAsPromised.default);
 
 suite('Terminal Activator', () => {
     let activator: TerminalActivator;
