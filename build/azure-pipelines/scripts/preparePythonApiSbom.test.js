@@ -115,8 +115,10 @@ test('rejects a package with the wrong identity or an invalid version', (t) => {
     const wrongName = fixture(t, { name: 'other-package', version: '1.0.0' });
     assertRejected(run(wrongName), wrongName, /Expected npm package @vscode\/python-extension/);
 
-    const invalidVersion = fixture(t, { name: packageName, version: '1.0.0\nunexpected' });
-    assertRejected(run(invalidVersion), invalidVersion, /invalid version/);
+    for (const version of ['1.0.0\nunexpected', '01.0.0', '1.0.0-beta.01', '1.0.0-beta..1', '1.0.0+build..1']) {
+        const invalidVersion = fixture(t, { name: packageName, version });
+        assertRejected(run(invalidVersion), invalidVersion, /invalid version/);
+    }
 });
 
 test('rejects unresolved runtime or bundled dependencies', (t) => {

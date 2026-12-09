@@ -16,6 +16,15 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const numericIdentifier = '(?:0|[1-9]\\d*)';
+const prereleaseIdentifier = `(?:${numericIdentifier}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const buildIdentifier = '[0-9A-Za-z-]+';
+const strictSemVer = new RegExp(
+    `^${numericIdentifier}\\.${numericIdentifier}\\.${numericIdentifier}` +
+        `(?:-${prereleaseIdentifier}(?:\\.${prereleaseIdentifier})*)?` +
+        `(?:\\+${buildIdentifier}(?:\\.${buildIdentifier})*)?$`,
+);
+
 const [packDirectory, dropDirectory, tempDirectory, expectedName] = process.argv.slice(2);
 if (!packDirectory || !dropDirectory || !tempDirectory || !expectedName) {
     throw new Error('Expected the pack directory, drop directory, temporary directory, and package name');
@@ -70,7 +79,7 @@ if (manifest.name !== expectedName) {
 }
 if (
     typeof manifest.version !== 'string' ||
-    !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(manifest.version)
+    !strictSemVer.test(manifest.version)
 ) {
     throw new Error('The npm package has an invalid version');
 }
