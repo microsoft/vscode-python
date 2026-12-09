@@ -1,16 +1,30 @@
-trigger:
-  branches:
-    include:
-      - 'release/*'
+# Run on a schedule
+trigger: none
 pr: none
+
+schedules:
+  - cron: '0 10 * * 1-5' # 10AM UTC (2AM PDT) MON-FRI (VS Code Pre-release builds at 9PM PDT)
+    displayName: Nightly Pre-Release Schedule
+    always: false # only run if there are source code changes
+    branches:
+      include:
+        - main
 
 resources:
   repositories:
     - repository: templates
       type: github
-      name: microsoft/vscode-engineering
-      ref: main
-      endpoint: Monaco
+      name: microsoft/pylance-eng
+      ref: refs/heads/main
+      endpoint: Github-Pylance
+
+variables:
+  - name: TeamName
+    value: vscode-python
+  - name: NodeVersion
+    value: '22.21.1'
+  - name: AZURE_ARTIFACTS_FEED
+    value: 'https://devdiv.pkgs.visualstudio.com/DevDiv/_packaging/Pylance_PublicPackages/npm/registry/'
 
 parameters:
   - name: publishExtension
@@ -18,71 +32,40 @@ parameters:
     type: boolean
     default: true
 
-extends:
-  template: azure-pipelines/extension/stable.yml@templates
-  parameters:
-    publishExtension: ${{ parameters.publishExtension }}
-    l10nSourcePaths: ./src/client
-
-    buildPlatforms:
+  - name: buildPlatforms
+    type: object
+    default:
       - name: Linux
-        vsceTarget: 'web'
+        vsceTarget: web
       - name: Linux
-        packageArch: arm64
         vsceTarget: linux-arm64
       - name: Linux
-        packageArch: arm
         vsceTarget: linux-armhf
       - name: Linux
-        packageArch: x64
         vsceTarget: linux-x64
       - name: Linux
-        packageArch: arm64
         vsceTarget: alpine-arm64
       - name: Linux
-        packageArch: x64
         vsceTarget: alpine-x64
       - name: MacOS
-        packageArch: arm64
         vsceTarget: darwin-arm64
       - name: MacOS
-        packageArch: x64
         vsceTarget: darwin-x64
       - name: Windows
-        packageArch: arm
         vsceTarget: win32-arm64
       - name: Windows
-        packageArch: x64
         vsceTarget: win32-x64
 
-    buildSteps:
-      - bash: |
-          set -euo pipefail
-          nodeVersion="$(tr -d '\r\n' < .nvmrc)"
-          nodeVersion="${nodeVersion#v}"
-          if [[ -z "$nodeVersion" ]]; then
-            echo ".nvmrc does not contain a Node version" >&2
-            exit 1
-          fi
-          echo "##vso[task.setvariable variable=nodeVersion;isReadOnly=true]$nodeVersion"
-        displayName: Read Node version
-
-      - task: UseNode@1
-        inputs:
-          version: $(nodeVersion)
-        displayName: Select Node version
-
+  - name: buildSteps
+    type: stepList
+    default:
       - task: UsePythonVersion@0
         inputs:
-          versionSpec: '3.10'
+          # Python 3.10 is not cached on the hosted macOS image.
+          versionSpec: '3.11'
           addToPath: true
           architecture: 'x64'
         displayName: Select Python version
-
-      - task: PipAuthenticate@1
-        inputs:
-          artifactFeeds: 'Monaco/vscode'
-        displayName: Authenticate to vscode feed
 
       - script: python -m pip install -U pip
         displayName: Upgrade pip
@@ -139,16 +122,17 @@ extends:
       - task: DownloadPipelineArtifact@2
         inputs:
           buildType: 'specific'
-          project: 'Monaco'
-          definition: 593
+          project: 'DevDiv'
+          definition: 28980 # python-environment-tools DevDiv pre-release
           buildVersionToDownload: 'latestFromBranch'
-          branchName: 'refs/heads/release/2026.12'
+          branchName: 'refs/heads/main'
           targetPath: '$(Build.SourcesDirectory)/python-env-tools/bin'
           artifactName: 'bin-$(buildTarget)'
           itemPattern: |
             pet.exe
             pet
             ThirdPartyNotices.txt
+        displayName: Download python-environment-tools binary
 
       - bash: |
           ls -lf ./python-env-tools/bin
@@ -158,10 +142,21 @@ extends:
 
       - script: python -c "import shutil; shutil.rmtree('.nox', ignore_errors=True)"
         displayName: Clean up Nox
-    tsa:
-      config:
-        areaPath: 'Visual Studio Code Python Extensions'
-        serviceTreeID: '6e6194bc-7baa-4486-86d0-9f5419626d46'
-      enabled: true
-    apiScanDependentPipelineId: '593' # python-environment-tools
-    apiScanSoftwareVersion: '2024'
+
+extends:
+  template: azure-pipelines/extension/pre-release.yml@templates
+  parameters:
+    buildPlatforms: ${{ parameters.buildPlatforms }}
+    buildSteps: ${{ parameters.buildSteps }}
+    standardizedVersioning: true
+    customNPMRegistry: $(AZURE_ARTIFACTS_FEED)
+    nodeVersion: $(NodeVersion)
+    publishExtension: ${{ parameters.publishExtension }}
+    teamName: $(TeamName)
+    ghCreateTag: false
+    ghCreateRelease: false
+    ghReleaseAddChangeLog: false
+    sourceAnalysisPool:
+      name: AzurePipelines-EO
+      image: 1ESPT-Windows2022
+      os: windows
