@@ -3,7 +3,12 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { inspectIssue, applyModeration, clearInfoNeededOnEdit } = require('./issue-moderation.cjs');
+const {
+    inspectIssue,
+    applyModeration,
+    clearInfoNeededOnEdit,
+    clearInfoNeededOnComment,
+} = require('./issue-moderation.cjs');
 
 const human = { id: 7, login: 'reporter', type: 'User' };
 const automation = { login: 'github-actions[bot]', type: 'Bot' };
@@ -109,6 +114,23 @@ function reporterEdit(f) {
     f.descriptionEdit.before = from;
     f.context.payload = {
         action: 'edited', issue: structuredClone(f.issue), sender: human, changes: { body: { from } },
+    };
+}
+
+function reporterComment(f) {
+    f.issue.updated_at = '2026-11-18T12:05:00Z';
+    const comment = {
+        id: 2001,
+        body: 'Here are the requested reproduction steps.',
+        created_at: f.issue.updated_at,
+        user: human,
+    };
+    f.context.eventName = 'issue_comment';
+    f.context.payload = {
+        action: 'created',
+        issue: structuredClone(f.issue),
+        comment: structuredClone(comment),
+        sender: structuredClone(human),
     };
 }
 
@@ -426,6 +448,139 @@ test('API failures propagate rather than claiming successful moderation', async 
         const classification = operation === 'addLabels' ? 'needs-info' : 'unrelated';
         await assert.rejects(applyModeration({ ...f, output: output(classification) }), /GitHub unavailable/);
         assert.equal(f.issue.state, 'open');
+    }
+});
+
+test('an author comment removes only exact local info-needed and preserves similarly named labels', async () => {
+    const f = await fixture();
+    botLabel(f, '~info-needed');
+    await applyModeration({ ...f, output: output('needs-info') });
+    reporterComment(f);
+    const result = await clearInfoNeededOnComment(f);
+    assert.equal(result.status, 'success');
+    assert.equal(f.issue.state, 'open');
+    assert.deepEqual(f.issue.labels.map((label) => label.name), ['~info-needed']);
+    assert.deepEqual(f.writes.map((write) => write.operation), ['comment', 'label', 'unlabel']);
+    assert.equal(f.writes.at(-1).name, 'info-needed');
+    assert.equal(f.comments.length, 1);
+});
+
+test('comment cleanup ignores pull requests, closed issues, bots, and comments from other users', async () => {
+    for (const change of ['pull-request', 'closed', 'bot', 'other-user', 'other-sender', 'not-comment']) {
+        const f = await fixture();
+        await applyModeration({ ...f, output: output('needs-info') });
+        reporterComment(f);
+        if (change === 'pull-request') f.context.payload.issue.pull_request = {};
+        if (change === 'closed') f.context.payload.issue.state = 'closed';
+        if (change === 'bot') {
+            f.context.payload.comment.user.type = 'Bot';
+            f.context.payload.sender.type = 'Bot';
+        }
+        if (change === 'other-user') f.context.payload.comment.user.id = 8;
+        if (change === 'other-sender') f.context.payload.sender.id = 8;
+        if (change === 'not-comment') f.context.eventName = 'issues';
+        assert.equal((await clearInfoNeededOnComment(f)).status, 'skipped', change);
+        assert.equal(f.writes.length, 2, change);
+        assert.ok(f.issue.labels.some((label) => label.name === 'info-needed'), change);
+    }
+});
+
+test('comment cleanup is idempotent when exact info-needed is already absent', async () => {
+    const f = await fixture();
+    botLabel(f, '~info-needed');
+    await applyModeration({ ...f, output: output('needs-info') });
+    reporterComment(f);
+    f.issue.labels = f.issue.labels.filter((label) => label.name !== 'info-needed');
+    const result = await clearInfoNeededOnComment(f);
+    assert.equal(result.status, 'skipped');
+    assert.deepEqual(f.issue.labels.map((label) => label.name), ['~info-needed']);
+    assert.equal(f.writes.length, 2);
+});
+
+test('a renewed information request after the author comment is never removed', async () => {
+    const f = await fixture();
+    await applyModeration({ ...f, output: output('needs-info') });
+    reporterComment(f);
+    f.issue.updated_at = '2026-11-18T12:06:00Z';
+    f.events.push(
+        { event: 'unlabeled', label: { name: 'info-needed' }, actor: human, created_at: '2026-11-18T12:05:30Z' },
+        { event: 'labeled', label: { name: 'info-needed' }, actor: human, created_at: f.issue.updated_at },
+    );
+    const result = await clearInfoNeededOnComment(f);
+    assert.equal(result.status, 'skipped');
+    assert.ok(f.issue.labels.some((label) => label.name === 'info-needed'));
+    assert.equal(f.writes.length, 2);
+});
+
+test('comment cleanup rechecks live issue changes before removing the label', async () => {
+    const f = await fixture();
+    await applyModeration({ ...f, output: output('needs-info') });
+    reporterComment(f);
+    const paginate = f.github.paginate;
+    f.github.paginate = async (...args) => {
+        const events = await paginate(...args);
+        f.issue.updated_at = '2026-11-18T12:06:00Z';
+        return events;
+    };
+    assert.equal((await clearInfoNeededOnComment(f)).status, 'skipped');
+    assert.ok(f.issue.labels.some((label) => label.name === 'info-needed'));
+    assert.equal(f.writes.length, 2);
+});
+
+test('a concurrent prior removal is an idempotent comment-cleanup no-op', async () => {
+    const f = await fixture();
+    await applyModeration({ ...f, output: output('needs-info') });
+    reporterComment(f);
+    f.github.rest.issues.removeLabel = async () => {
+        f.issue.labels = f.issue.labels.filter((label) => label.name !== 'info-needed');
+        throw Object.assign(new Error('Label missing'), { status: 404 });
+    };
+    const result = await clearInfoNeededOnComment(f);
+    assert.equal(result.status, 'skipped');
+    assert.ok(!f.issue.labels.some((label) => label.name === 'info-needed'));
+    assert.equal(f.writes.length, 2);
+});
+
+test('a comment-cleanup DELETE that completed despite an HTTP 500 is not issued again', async () => {
+    const f = await fixture();
+    await applyModeration({ ...f, output: output('needs-info') });
+    reporterComment(f);
+    let removals = 0;
+    f.github.rest.issues.removeLabel = async () => {
+        removals++;
+        f.issue.labels = f.issue.labels.filter((label) => label.name !== 'info-needed');
+        throw Object.assign(new Error('GitHub unavailable'), { status: 500 });
+    };
+    const result = await clearInfoNeededOnComment(f);
+    assert.equal(result.status, 'skipped');
+    assert.equal(removals, 1);
+    assert.deepEqual(f.waits, [1000]);
+    assert.ok(!f.issue.labels.some((label) => label.name === 'info-needed'));
+});
+
+test('transient comment-cleanup failures retry guarded checks and surface exhausted errors', async () => {
+    for (const succeeds of [true, false]) {
+        const f = await fixture();
+        await applyModeration({ ...f, output: output('needs-info') });
+        reporterComment(f);
+        const get = f.github.rest.issues.get;
+        let calls = 0;
+        f.github.rest.issues.get = async (...args) => {
+            if (++calls <= (succeeds ? 2 : 3)) {
+                throw Object.assign(new Error('GitHub unavailable'), { status: 503 });
+            }
+            return get(...args);
+        };
+        if (succeeds) {
+            assert.equal((await clearInfoNeededOnComment(f)).status, 'success');
+            assert.deepEqual(f.waits, [1000, 2000]);
+            assert.equal(f.warnings.length, 2);
+        } else {
+            await assert.rejects(clearInfoNeededOnComment(f), /GitHub unavailable/);
+            assert.deepEqual(f.waits, [1000, 2000]);
+            assert.equal(f.warnings.length, 2);
+            assert.ok(f.issue.labels.some((label) => label.name === 'info-needed'));
+        }
     }
 });
 

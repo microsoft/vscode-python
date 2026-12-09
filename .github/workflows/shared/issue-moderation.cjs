@@ -312,4 +312,64 @@ async function clearInfoNeededOnEdit({ github, context, core, wait = delay }) {
     }
 }
 
-module.exports = { inspectIssue, applyModeration, clearInfoNeededOnEdit };
+async function acknowledgeAuthorComment({ github, context, comment }) {
+    const target = getTarget(context);
+    const skip = (reason) => ({ status: 'skipped', reason });
+    const { data: issue } = await github.rest.issues.get(target);
+    if (issue.pull_request || issue.state !== 'open' || issue.locked || issue.user?.id !== comment.user.id ||
+        !issue.labels.some((label) => label.name === 'info-needed')) {
+        return skip('The issue is not awaiting information from this author.');
+    }
+    const commentedAt = Date.parse(comment.created_at);
+    const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...target, per_page: 100 });
+    const label = events.findLast((event) =>
+        ['labeled', 'unlabeled'].includes(event.event) && event.label?.name === 'info-needed');
+    const labeledAt = Date.parse(label?.created_at);
+    if (!Number.isFinite(commentedAt) || !Number.isFinite(labeledAt) ||
+        label.event !== 'labeled' || labeledAt >= commentedAt) {
+        return skip('The information request does not verifiably precede this response.');
+    }
+    const { data: fresh } = await github.rest.issues.get(target);
+    if (fresh.updated_at !== issue.updated_at || fresh.pull_request || fresh.state !== 'open' || fresh.locked ||
+        fresh.user?.id !== comment.user.id || !fresh.labels.some((entry) => entry.name === 'info-needed')) {
+        return skip('The issue changed while checking the response.');
+    }
+    try {
+        await github.rest.issues.removeLabel({ ...target, name: 'info-needed' });
+    } catch (error) {
+        if (error.status !== 404) throw error;
+        const { data: after } = await github.rest.issues.get(target);
+        if (after.labels.some((entry) => entry.name === 'info-needed')) throw error;
+        return skip('Local info-needed was already removed.');
+    }
+    return { status: 'success', reason: 'The issue author replied; local info-needed was removed.' };
+}
+
+/**
+ * Acknowledge a new comment by the human issue author without AI, another
+ * comment, state changes, or touching labels other than exact `info-needed`.
+ * A newer information request wins. Transient retries recheck all live guards.
+ */
+async function clearInfoNeededOnComment({ github, context, core, wait = delay }) {
+    const { issue, comment, sender } = context.payload;
+    const skip = (reason) => ({ status: 'skipped', reason });
+    if (context.eventName !== 'issue_comment' || context.payload.action !== 'created' || issue?.pull_request) {
+        return skip('Only new issue comments can acknowledge an information response.');
+    }
+    if (!Number.isSafeInteger(comment?.id) || !Number.isSafeInteger(comment?.user?.id) ||
+        comment.user.type !== 'User' || sender?.id !== comment.user.id || sender.type !== 'User' ||
+        comment.user.id !== issue?.user?.id || issue.state !== 'open') {
+        return skip('Only the human issue author can acknowledge an information response by commenting.');
+    }
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await acknowledgeAuthorComment({ github, context, comment });
+        } catch (error) {
+            if (attempt === 2 || ![500, 502, 503, 504].includes(error.status)) throw error;
+            core.warning(`GitHub HTTP ${error.status}; rechecking comment cleanup before attempt ${attempt + 2} of 3.`);
+            await wait(1000 * (2 ** attempt));
+        }
+    }
+}
+
+module.exports = { inspectIssue, applyModeration, clearInfoNeededOnEdit, clearInfoNeededOnComment };

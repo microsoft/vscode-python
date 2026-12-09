@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
   "package": "microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python",
-  "source": "microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python@a35c876c6d82568bc6df1d70865cc5acb75ee576",
-  "resolvedCommit": "a35c876c6d82568bc6df1d70865cc5acb75ee576",
+  "source": "microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python@4519d3e5d69ef10b048024eb94f2da22542b4e65",
+  "resolvedCommit": "4519d3e5d69ef10b048024eb94f2da22542b4e65",
   "installer": "gh-aw v1.2.2",
   "files": [
     {
       "source": "agentic-workflows/issue-moderation/vscode-python/issue-moderation.md",
       "destination": ".github/workflows/issue-moderation.md",
-      "sha256": "9e2e07a8e8b70f14546f3c13fb5a9171a058e2fa5d7706d2fb20a96fb68ce025"
+      "sha256": "699b79282fdf988a77d3600bfa38106b1ef01bcb867d7a09f766858251bf21ac"
     },
     {
       "source": "agentic-workflows/issue-moderation/common/issue-moderation.cjs",
       "destination": ".github/workflows/shared/issue-moderation.cjs",
-      "sha256": "13b06bc1301ba4a3dcc1fb632bdc07c6e258f37745c8bb366100d7cb4127a8cf"
+      "sha256": "ececd28360ddcd4b392eba0ce18d1581f2c9a414d7f43bd614607e09587a17cc"
     },
     {
       "source": "agentic-workflows/issue-moderation/common/issue-moderation.test.cjs",
       "destination": ".github/workflows/shared/issue-moderation.test.cjs",
-      "sha256": "6571f0949a815f3748b3224a16a8057985abed48c405041dfaf1a3189208b7f3"
+      "sha256": "2ec7520e9b8718c2ab557e3cdb7a0f0c19cc976ad805243b412bc8a8ede8bb5f"
     }
   ]
 }
