@@ -20,9 +20,11 @@ const numericIdentifier = '(?:0|[1-9]\\d*)';
 const prereleaseIdentifier = `(?:${numericIdentifier}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
 const buildIdentifier = '[0-9A-Za-z-]+';
 const strictSemVer = new RegExp(
-    `^${numericIdentifier}\\.${numericIdentifier}\\.${numericIdentifier}` +
-        `(?:-${prereleaseIdentifier}(?:\\.${prereleaseIdentifier})*)?` +
+    [
+        `^${numericIdentifier}\\.${numericIdentifier}\\.${numericIdentifier}`,
+        `(?:-${prereleaseIdentifier}(?:\\.${prereleaseIdentifier})*)?`,
         `(?:\\+${buildIdentifier}(?:\\.${buildIdentifier})*)?$`,
+    ].join(''),
 );
 
 const [packDirectory, dropDirectory, tempDirectory, expectedName] = process.argv.slice(2);
@@ -77,10 +79,7 @@ try {
 if (manifest.name !== expectedName) {
     throw new Error(`Expected npm package ${expectedName}, found ${manifest.name}`);
 }
-if (
-    typeof manifest.version !== 'string' ||
-    !strictSemVer.test(manifest.version)
-) {
+if (typeof manifest.version !== 'string' || !strictSemVer.test(manifest.version)) {
     throw new Error('The npm package has an invalid version');
 }
 for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
