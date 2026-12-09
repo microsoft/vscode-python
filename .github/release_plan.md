@@ -43,9 +43,7 @@ NOTE: the number of this release is in the issue title and can be substituted in
 
 -   [ ] checkout to `main` on your local machine and run `git fetch` to ensure your local is up to date with the remote repo.
 -   [ ] Create a new branch called  **`bump-release-[YYYY.minor]`**.
--   [ ] Update `pet`:
-    -  [ ] Go to the [pet](https://github.com/microsoft/python-environment-tools) repo and check `main` and latest `release/*` branch. If there are new changes in `main` then create a branch called `release/YYYY.minor` (matching python extension release `major.minor`).
-    -  [ ] Update `build\azure-pipeline.stable.yml` to point to the latest `release/YYYY.minor` for `python-environment-tools`.
+-   [ ] Verify the latest successful [PET stable DevDiv run](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29005) tagged `pet-stable-release` is the intended PET release. The Python stable pipeline selects the latest such run independently for each platform.
 -   [ ] Change the version in `package.json` to the next **even** number. (🤖)
 -   [ ] Run `npm install` to make sure `package-lock.json` is up-to-date _(you should now see changes to the `package.json` and `package-lock.json` at this point which update the version number **only**)_. (🤖)
 -   [ ] Update `ThirdPartyNotices-Repository.txt` as appropriate. You can check by looking at the [commit history](https://github.com/microsoft/vscode-python/commits/main) and scrolling through to see if there's anything listed there which might have pulled in some code directly into the repository from somewhere else. If you are still unsure you can check with the team.
@@ -62,7 +60,7 @@ NOTE: If there are release branches that are two versions old you can delete the
 ### Step 3 Create a draft GitHub release for the release notes (🤖) ❄️
 
 -   [ ] Create a new [GitHub release](https://github.com/microsoft/vscode-python/releases/new).
--   [ ] Specify a new tag called `YYYY.minor.0`.
+-   [ ] Specify a new tag called `vYYYY.minor.0`.
 -   [ ] Have the `target` for the github release be your release branch called **`release/YYYY.minor`**.
 -   [ ] Create the release notes by specifying the previous tag for the last stable release and click `Generate release notes`. Quickly check that it only contain notes from what is new in this release.
 -   [ ] Click `Save draft`.
@@ -92,15 +90,14 @@ NOTE: this PR should make all CI relating to `main` be passing again (such as th
 
 ### Step 7: Execute the Release
 -   [ ] Make sure CI is passing for **`release/YYYY.minor`** release branch (🤖).
--   [ ] Run the [CD](https://dev.azure.com/monacotools/Monaco/_build?definitionId=299) pipeline on the **`release/YYYY.minor`** branch.
-    -   [ ] Click `run pipeline`.
-	-   [ ] for `branch/tag` select the release branch which is **`release/YYYY.minor`**.
+-   [ ] Check the [DevDiv CD](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024) pipeline for the **`release/YYYY.minor`** branch. The pipeline triggers on release branch pushes.
+    -   [ ] If no run started, click `run pipeline` and select the release branch for `branch/tag`.
 	-   NOTE: Please opt to release the python extension close to when VS Code is released to align when release notes go out. When we bump the VS Code engine number, our extension will not go out to stable until the VS Code stable release but this only occurs when we bump the engine number.
 -   [ ] After the official Build artifact exists, run the opt-in [packaged compatibility report](../build/releaseCompatibility/README.md) against that exact VSIX and a fixed supported Environments partner, with explicit on/off profiles. Record failed/infrastructure outcomes; this report does not replace the existing approval gate.
+-   [ ] 🧍🧍 Get approval on the release on the [DevDiv CD](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024).
+-   [ ] Approve the `Wait for Validation` stage to allow signing and publication to the marketplace.  🎉
 -   [ ] Reconcile the tested VSIX SHA-256 with the final signed/published bytes without rebuilding when available. Until the shared post-sign integration is validated, record that acceptance as outstanding rather than claiming final-artifact certification.
--   [ ] 🧍🧍 Get approval on the release on the [CD](https://dev.azure.com/monacotools/Monaco/_build?definitionId=299).
--   [ ] Click "approve" in the publish step of [CD](https://dev.azure.com/monacotools/Monaco/_build?definitionId=299) to publish the release to the marketplace.  🎉
--   [ ] Take the Github release out of draft.
+-   [ ] Verify the GitHub release is published; the pipeline creates or updates it after signing.
 -   [ ] Publish documentation changes.
 -   [ ] Contact the PM team to publish the blog post.
 -   [ ] Determine if a hotfix is needed.
@@ -113,7 +110,7 @@ NOTE: this PR should make all CI relating to `main` be passing again (such as th
 -   [ ] Create a branch against  **`release/YYYY.minor`** called **`release-[YYYY.minor.point]`**.
 -   [ ] Bump the point version number in the `package.json` to the next `YYYY.minor.point`
 -   [ ] Run `npm install` to make sure `package-lock.json` is up-to-date _(you should now see changes to the `package.json` and `package-lock.json` only relating to the new version number)_ . (🤖)
--   [ ] If Point Release is due to an issue in `pet`. Update `build\azure-pipeline.stable.yml` to point to the branch `release/YYYY.minor` for `python-environment-tools` with the fix or decided by the team.
+-   [ ] If the point release is due to an issue in `pet`, verify the intended fixed PET run is the latest successful run tagged `pet-stable-release` in DevDiv.
 -   [ ] Create a PR from this branch against `release/YYYY.minor`
 -   [ ]  **Rebase** and merge this PR into the release branch
 -   [ ] Create a draft GitHub release for the release notes (🤖) ❄️
@@ -125,11 +122,9 @@ NOTE: this PR should make all CI relating to `main` be passing again (such as th
     -   [ ] Click `Save draft`.
 -   [ ] Publish the point release
     -   [ ] Make sure CI is passing for **`release/YYYY.minor`** release branch (🤖).
-    -   [ ] Run the [CD](https://dev.azure.com/monacotools/Monaco/_build?definitionId=299) pipeline on the **`release/YYYY.minor`** branch.
-    -   [ ] Click `run pipeline`.
-    -   [ ] for `branch/tag` select the release branch which is **`release/YYYY.minor`**.
-    -   [ ] 🧍🧍 Get approval on the release on the [CD](https://dev.azure.com/monacotools/Monaco/_build?definitionId=299) and publish the release to the marketplace.  🎉
-    -   [ ] Take the Github release out of draft.
+    -   [ ] Check the [DevDiv CD](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024) pipeline for the **`release/YYYY.minor`** branch. If no run started, click `run pipeline` and select the release branch for `branch/tag`.
+    -   [ ] 🧍🧍 Get approval and approve the `Wait for Validation` stage to allow signing and publication to the marketplace.  🎉
+    -   [ ] Verify the GitHub release is published.
 
 ## Steps for contributing to a point release
 -   [ ] Work with team to decide if point release is necessary
