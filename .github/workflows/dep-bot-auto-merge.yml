@@ -1,0 +1,13 @@
+name: Dependabot auto-merge
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  dependabot:
+    if: github.repository_owner == 'microsoft' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: microsoft/vscode-python-ci/actions/dependabot-auto-merge@0ab141215fa263e64b93943b2d354e75928eef05
