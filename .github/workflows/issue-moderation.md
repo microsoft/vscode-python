@@ -167,8 +167,8 @@ timeout-minutes: 10
 max-turns: 20
 max-ai-credits: 500
 max-daily-ai-credits: 10000
-source: microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python@4519d3e5d69ef10b048024eb94f2da22542b4e65
-source-sha: "4519d3e5d69ef10b048024eb94f2da22542b4e65"
+source: microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python@4bb674dc25265fbac1db13496478bd93610a9469
+source-sha: "4bb674dc25265fbac1db13496478bd93610a9469"
 ---
 
 # Independent issue moderation
