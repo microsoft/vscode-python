@@ -6,7 +6,10 @@
 const fs = require('fs');
 
 function normalizePackagePath(value) {
-    return value.replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/{2,}/g, '/');
+    return value
+        .replace(/\\/g, '/')
+        .replace(/^\.\/+/, '')
+        .replace(/\/{2,}/g, '/');
 }
 
 function addLocalFile(requiredFiles, value, appendJavaScriptExtension = false) {
@@ -27,15 +30,10 @@ function addLocalFile(requiredFiles, value, appendJavaScriptExtension = false) {
 
 function collectRequiredPackagePaths(manifest) {
     const requiredFiles = new Set(['package.json']);
-    const requiredDirectories = new Set();
 
     addLocalFile(requiredFiles, manifest.main, true);
     addLocalFile(requiredFiles, manifest.browser);
     addLocalFile(requiredFiles, manifest.icon);
-
-    if (typeof manifest.l10n === 'string' && manifest.l10n.length > 0) {
-        requiredDirectories.add(normalizePackagePath(manifest.l10n).replace(/\/+$/, '') + '/');
-    }
 
     function visitContributions(value) {
         if (Array.isArray(value)) {
@@ -59,35 +57,41 @@ function collectRequiredPackagePaths(manifest) {
     }
 
     visitContributions(manifest.contributes);
-    return { requiredFiles, requiredDirectories };
+    return requiredFiles;
 }
 
-function findMissingPackageFiles(fileList, manifest) {
-    const packagedFiles = new Set(
-        fileList.map((file) => normalizePackagePath(file.trim())).filter(Boolean),
-    );
-    const { requiredFiles, requiredDirectories } = collectRequiredPackagePaths(manifest);
-    const missing = [];
-
-    for (const file of requiredFiles) {
-        if (!packagedFiles.has(file)) {
-            missing.push(file);
-        }
+// Regular PR builds do not generate translations. Check every generated runtime
+// bundle when present instead of requiring the directory itself.
+function readLocalizationBundlePaths(manifest) {
+    if (typeof manifest.l10n !== 'string' || manifest.l10n.length === 0) {
+        return [];
     }
 
-    for (const directory of requiredDirectories) {
-        if (![...packagedFiles].some((file) => file.startsWith(directory))) {
-            missing.push(directory);
+    const directory = normalizePackagePath(manifest.l10n).replace(/\/+$/, '');
+    try {
+        return fs
+            .readdirSync(directory, { withFileTypes: true })
+            .filter((entry) => entry.isFile() && /^bundle\.l10n(?:\..+)?\.json$/.test(entry.name))
+            .map((entry) => `${directory}/${entry.name}`);
+    } catch (error) {
+        if (error.code === 'ENOENT') {
+            return [];
         }
+        throw error;
     }
+}
 
-    return missing.sort();
+function findMissingPackageFiles(fileList, manifest, localizationBundles = []) {
+    const packagedFiles = new Set(fileList.map((file) => normalizePackagePath(file.trim())).filter(Boolean));
+    return [...collectRequiredPackagePaths(manifest), ...localizationBundles]
+        .filter((file) => !packagedFiles.has(file))
+        .sort();
 }
 
 if (require.main === module) {
     const manifest = JSON.parse(fs.readFileSync('package.json', 'utf8'));
     const fileList = fs.readFileSync(0, 'utf8').split(/\r?\n/);
-    const missing = findMissingPackageFiles(fileList, manifest);
+    const missing = findMissingPackageFiles(fileList, manifest, readLocalizationBundlePaths(manifest));
 
     if (missing.length > 0) {
         console.error('VSIX packaging omitted files referenced by package.json:');
@@ -96,7 +100,7 @@ if (require.main === module) {
         }
         process.exitCode = 1;
     } else {
-        console.log('VSIX packaging includes all manifest entrypoints and local walkthrough resources.');
+        console.log('VSIX packaging includes all required manifest resources.');
     }
 }
 
