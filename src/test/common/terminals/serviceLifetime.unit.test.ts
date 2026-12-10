@@ -13,7 +13,13 @@ import {
 } from '../../../client/common/application/types';
 import { IFileSystem, IPlatformService } from '../../../client/common/platform/types';
 import { TerminalServiceFactory } from '../../../client/common/terminal/factory';
-import { ITerminalActivator, ITerminalHelper, TerminalShellType } from '../../../client/common/terminal/types';
+import {
+    ITerminalActivator,
+    ITerminalHelper,
+    ITerminalService,
+    ITerminalServiceFactory,
+    TerminalShellType,
+} from '../../../client/common/terminal/types';
 import { IConfigurationService, IDisposableRegistry, IPythonSettings } from '../../../client/common/types';
 import { createDeferred } from '../../../client/common/utils/async';
 import { Architecture } from '../../../client/common/utils/platform';
@@ -357,6 +363,40 @@ suite('Terminal service lifetime', () => {
         sinon.assert.notCalled(close);
     });
 
+    test('a command that joins a failing cached startup runs in the kept terminal after activation', async () => {
+        const failure = new Error('environment activation failed');
+        const activationStarted = createDeferred<void>();
+        const finishActivation = createDeferred<boolean>();
+        const activationSettled = sinon.spy();
+        activate.callsFake(async () => {
+            activationStarted.resolve();
+            try {
+                return await finishActivation.promise;
+            } finally {
+                activationSettled();
+            }
+        });
+        const service = factory.getTerminalService({});
+        const executeCommand = sinon.spy();
+
+        const first = service.sendCommand('python', ['first.py']);
+        await activationStarted.promise;
+        Object.assign(terminals[0], { shellIntegration: { executeCommand } });
+        const second = service.sendCommand('python', ['second.py']);
+        await new Promise((resolve) => setImmediate(resolve));
+        sinon.assert.notCalled(executeCommand);
+        finishActivation.reject(failure);
+
+        await assert.rejects(first, (error) => error === failure);
+        await second;
+        assert.strictEqual(terminals.length, 1);
+        sinon.assert.calledOnce(activate);
+        sinon.assert.calledOnce(executeCommand);
+        sinon.assert.callOrder(activationSettled, executeCommand);
+        sinon.assert.notCalled(terminalDisposals[0]);
+        sinon.assert.notCalled(listenerDisposals[0]);
+    });
+
     test('Create Terminal keeps its terminal when activation fails and releases it on close', async () => {
         const failure = new Error('environment activation failed');
         activate.rejects(failure);
@@ -437,6 +477,37 @@ suite('Terminal service lifetime', () => {
         } finally {
             clock.restore();
         }
+    });
+
+    test('a failed REPL start releases its close listener', async () => {
+        const failure = new Error('REPL start failed');
+        const closeListener = { dispose: sinon.spy() };
+        const service = TypeMoq.Mock.ofType<ITerminalService>();
+        service.setup((s) => s.onDidCloseTerminal).returns(() => () => closeListener);
+        service
+            .setup((s) => s.sendCommand(TypeMoq.It.isAny(), TypeMoq.It.isAny()))
+            .returns(() => Promise.reject(failure));
+        const services = TypeMoq.Mock.ofType<ITerminalServiceFactory>();
+        services.setup((f) => f.getTerminalService(TypeMoq.It.isAny())).returns(() => service.object);
+        const shell = TypeMoq.Mock.ofType<IApplicationShell>();
+        shell.setup((s) => s.onDidWriteTerminalData).returns(() => () => ({ dispose: () => {} }));
+        const disposables: Disposable[] = [];
+        const provider = new TerminalCodeExecutionProvider(
+            services.object,
+            TypeMoq.Mock.ofType<IConfigurationService>().object,
+            TypeMoq.Mock.ofType<IWorkspaceService>().object,
+            disposables,
+            TypeMoq.Mock.ofType<IPlatformService>().object,
+            TypeMoq.Mock.ofType<IInterpreterService>().object,
+            TypeMoq.Mock.ofType<ICommandManager>().object,
+            shell.object,
+        );
+        sinon.stub(provider, 'getExecutableInfo').resolves(buildPythonExecInfo('python'));
+
+        await assert.rejects(provider.initializeRepl(undefined), (error) => error === failure);
+
+        sinon.assert.calledOnce(closeListener.dispose);
+        assert.strictEqual(disposables.length, 0);
     });
 
     test('a late REPL command cannot attach listeners to a disposed service', async () => {

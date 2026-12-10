@@ -274,7 +274,17 @@ export class TerminalService implements ITerminalService, Disposable {
             throw new Error('Terminal service is disposed');
         }
         if (this.pendingTerminal) {
-            return this.pendingTerminal;
+            const joined = this.pendingTerminal;
+            try {
+                return await joined;
+            } catch (error) {
+                // The caller that started this startup reports its failure. A caller that joined it reuses the
+                // terminal that is still current, as a later caller would.
+                if (!this.disposed && !this.pendingTerminal && this.terminal) {
+                    return { terminal: this.terminal };
+                }
+                throw error;
+            }
         }
         if (this.terminal) {
             return { terminal: this.terminal };
