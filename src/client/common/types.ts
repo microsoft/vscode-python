@@ -183,6 +183,7 @@ export interface IInterpreterSettings {
 }
 
 export interface ITerminalSettings {
+    readonly commandPrefix?: string[];
     readonly executeInFileDir: boolean;
     readonly focusAfterLaunch: boolean;
     readonly launchArgs: string[];

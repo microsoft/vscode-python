@@ -437,4 +437,59 @@ suite('Terminal - Code Execution Manager', () => {
     test('Ensure executeSelectionInDjangoShell will normalize selected text and send it to the terminal', async () => {
         await testExecutionOfSelectionIsSentToTerminal(Commands.Exec_Selection_In_Django_Shell, 'djangoShell');
     });
+
+    test('Ensure executeUsingExtension delegates to standard execution service when terminal.commandPrefix is set', async () => {
+        useEnvExtensionStub.returns(true);
+        const runInTerminalStub = sinon.stub(extapi, 'runInTerminal');
+        const fileToExecute = Uri.file('test_uv.py');
+
+        let commandHandler: undefined | ((file?: Uri) => Promise<void>);
+        commandManager
+            .setup((c) => c.registerCommand as any)
+            .returns(() => {
+                return (command: string, callback: (...args: any[]) => any) => {
+                    if (command === Commands.Exec_In_Terminal_Icon) {
+                        commandHandler = callback;
+                    }
+                    return { dispose: () => void 0 };
+                };
+            });
+        executionManager.registerCommands();
+        expect(commandHandler).not.to.be.an('undefined');
+
+        const helper = TypeMoq.Mock.ofType<ICodeExecutionHelper>();
+        helper.setup((h) => h.saveFileIfDirty(fileToExecute)).returns(() => Promise.resolve(fileToExecute));
+        serviceContainer.setup((s) => s.get(TypeMoq.It.isValue(ICodeExecutionHelper))).returns(() => helper.object);
+
+        const settings = TypeMoq.Mock.ofType<IPythonSettings>();
+        settings
+            .setup((s) => s.terminal)
+            .returns(
+                () =>
+                    ({
+                        commandPrefix: ['uv', 'run'],
+                        executeInFileDir: false,
+                        focusAfterLaunch: false,
+                        launchArgs: [],
+                        activateEnvironment: true,
+                        activateEnvInCurrentTerminal: false,
+                        shellIntegration: { enabled: false },
+                    } as any),
+            );
+        configService.setup((c) => c.getSettings(TypeMoq.It.isAny())).returns(() => settings.object);
+
+        const executionService = TypeMoq.Mock.ofType<ICodeExecutionService>();
+        executionService
+            .setup((e) => e.executeFile(fileToExecute, TypeMoq.It.isValue({ newTerminalPerFile: false })))
+            .returns(() => Promise.resolve())
+            .verifiable(TypeMoq.Times.once());
+        serviceContainer
+            .setup((s) => s.get(TypeMoq.It.isValue(ICodeExecutionService), TypeMoq.It.isValue('standard')))
+            .returns(() => executionService.object);
+
+        await commandHandler!(fileToExecute);
+
+        expect(runInTerminalStub.called).to.equal(false);
+        executionService.verifyAll();
+    });
 });
