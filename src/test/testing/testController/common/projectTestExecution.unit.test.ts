@@ -288,7 +288,7 @@ suite('Project Test Execution', () => {
             const item = createMockTestItem('test_func', '/test.py');
 
             // Run
-            const result = getTestCaseNodesRecursive(item);
+            const result = getTestCaseNodesRecursive(item, new Map([[item.id, 'runId']]));
 
             // Assert
             expect(result).to.deep.equal([item]);
@@ -301,7 +301,13 @@ suite('Project Test Execution', () => {
             const classItem = createMockTestItem('TestClass', '/test.py', [leaf1, leaf2]);
 
             // Run
-            const result = getTestCaseNodesRecursive(classItem);
+            const result = getTestCaseNodesRecursive(
+                classItem,
+                new Map([
+                    [leaf1.id, 'runId1'],
+                    [leaf2.id, 'runId2'],
+                ]),
+            );
 
             // Assert - use Set for order-agnostic comparison
             expect(result).to.have.length(2);
@@ -317,7 +323,13 @@ suite('Project Test Execution', () => {
             const fileItem = createMockTestItem('test_file.py', '/test.py', [outerClass]);
 
             // Run
-            const result = getTestCaseNodesRecursive(fileItem);
+            const result = getTestCaseNodesRecursive(
+                fileItem,
+                new Map([
+                    [leaf1.id, 'runId1'],
+                    [leaf2.id, 'runId2'],
+                ]),
+            );
 
             // Assert - use Set for order-agnostic comparison
             expect(result).to.have.length(2);
@@ -334,7 +346,14 @@ suite('Project Test Execution', () => {
             const fileItem = createMockTestItem('test_file.py', '/test.py', [class1, class2]);
 
             // Run
-            const result = getTestCaseNodesRecursive(fileItem);
+            const result = getTestCaseNodesRecursive(
+                fileItem,
+                new Map([
+                    [leaf1.id, 'runId1'],
+                    [leaf2.id, 'runId2'],
+                    [leaf3.id, 'runId3'],
+                ]),
+            );
 
             // Assert - use Set for order-agnostic comparison
             expect(result).to.have.length(3);
@@ -363,6 +382,37 @@ suite('Project Test Execution', () => {
             expect(callArgs[0].fsPath).to.equal(project.projectUri.fsPath); // uri
             expect(callArgs[1]).to.deep.equal(['test_file.py::test1']); // testCaseIds
             expect(callArgs[7]).to.equal(project); // project
+        });
+
+        test('should rerun unittest methods after their subtest results are added to the tree', async () => {
+            const project = createMockProjectAdapter({
+                projectPath: '/workspace/proj',
+                projectName: 'proj',
+                testProvider: 'unittest',
+            });
+            const testPath = '/workspace/proj/test.py';
+            const plainTest = createMockTestItem('test_plain', testPath);
+            const subtest = createMockTestItem('(value=1)', testPath);
+            const originalMethod = createMockTestItem('test_with_subtests', testPath);
+            const methodWithResult = createMockTestItem(originalMethod.id, testPath, [subtest]);
+            const firstFile = createMockTestItem('test.py', testPath, [plainTest, originalMethod]);
+            const rerunFile = createMockTestItem('test.py', testPath, [plainTest, methodWithResult]);
+            project.resultResolver.vsIdToRunId.set(plainTest.id, 'test.TestCase.test_plain');
+            project.resultResolver.vsIdToRunId.set(originalMethod.id, 'test.TestCase.test_with_subtests');
+            const request = { profile: { kind: TestRunProfileKind.Run } } as TestRunRequest;
+            const firstRun = createMockTestRun();
+            const secondRun = createMockTestRun();
+            const deps = createMockDependencies();
+
+            await executeTestsForProject(project, [firstFile], firstRun.object, request, deps);
+            // Also include the method explicitly to exercise overlapping selections.
+            await executeTestsForProject(project, [rerunFile, methodWithResult], secondRun.object, request, deps);
+
+            const expectedIds = ['test.TestCase.test_plain', 'test.TestCase.test_with_subtests'];
+            expect(project.executionAdapterStub.firstCall.args[1]).to.deep.equal(expectedIds);
+            expect(project.executionAdapterStub.secondCall.args[1]).to.deep.equal(expectedIds);
+            secondRun.verify((run) => run.started(methodWithResult), typemoq.Times.once());
+            secondRun.verify((run) => run.started(subtest), typemoq.Times.never());
         });
 
         test('should mark all leaf test items as started in the test run', async () => {
