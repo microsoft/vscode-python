@@ -6,6 +6,7 @@ import * as typemoq from 'typemoq';
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import { TestItemIndex } from '../../../../client/testing/testController/common/testItemIndex';
+import { createMockTestItem as createTreeItem } from '../testMocks';
 
 suite('TestItemIndex', () => {
     let testItemIndex: TestItemIndex;
@@ -127,6 +128,27 @@ suite('TestItemIndex', () => {
             // Should recache the found item
             assert.strictEqual(testItemIndex.runIdToTestItemMap.get(runId), searchableTestItem);
             assert.strictEqual(result, searchableTestItem);
+        });
+
+        test('should keep both ID mappings when a nested test is rediscovered', () => {
+            const runId = 'test.Tests.test';
+            const vsId = 'project@@vsc@@test.py::Tests::test';
+            testItemIndex.registerTestItem(runId, vsId, createMockTestItem(vsId, 'old test'));
+
+            const item = createTreeItem(vsId, '/project/test.py');
+            const file = createTreeItem('file', '/project/test.py', [item]);
+            const project = createTreeItem('project', '/project', [file]);
+            const roots = createTreeItem('controller', '/', [project]).children;
+            item.tags = [{ id: 'run' }];
+            file.canResolveChildren = true;
+            project.canResolveChildren = true;
+            Object.assign(item, { parent: file });
+            Object.assign(file, { parent: project });
+            testControllerMock.setup((t) => t.items).returns(() => roots);
+
+            assert.strictEqual(testItemIndex.getTestItem(runId, testControllerMock.object), item);
+            assert.strictEqual(testItemIndex.getTestItem(runId, testControllerMock.object), item);
+            assert.strictEqual(testItemIndex.getRunId(vsId), runId);
         });
 
         test('should return undefined if not found anywhere', () => {
