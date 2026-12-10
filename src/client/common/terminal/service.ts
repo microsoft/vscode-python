@@ -21,12 +21,45 @@ import {
 } from './types';
 import { traceVerbose } from '../../logging';
 import { sleep } from '../utils/async';
+import { dispose } from '../utils/resourceLifecycle';
 import { useEnvExtension } from '../../envExt/api.internal';
 import { ensureTerminalLegacy } from '../../envExt/api.legacy';
+
+interface StartedTerminal {
+    terminal: Terminal;
+}
+
+class TerminalServiceOwner implements Disposable {
+    public readonly services = new Set<TerminalService>();
+    private disposed = false;
+
+    public static getOrCreate(registry: IDisposableRegistry): TerminalServiceOwner {
+        const existing = registry.find(
+            (entry): entry is TerminalServiceOwner => entry instanceof TerminalServiceOwner && !entry.disposed,
+        );
+        if (existing) {
+            return existing;
+        }
+        const owner = new TerminalServiceOwner();
+        registry.push(owner);
+        return owner;
+    }
+
+    public dispose(): void {
+        this.disposed = true;
+        const active = Array.from(this.services);
+        this.services.clear();
+        dispose(active);
+    }
+}
 
 @injectable()
 export class TerminalService implements ITerminalService, Disposable {
     private terminal?: Terminal;
+    private pendingTerminal?: Promise<StartedTerminal>;
+    private readonly ownedServices: Set<TerminalService>;
+    private readonly terminalCloseListener: Disposable;
+    private disposed = false;
     private terminalShellType!: TerminalShellType;
     private terminalClosed = new EventEmitter<void>();
     private terminalManager: ITerminalManager;
@@ -46,48 +79,64 @@ export class TerminalService implements ITerminalService, Disposable {
 
     constructor(
         @inject(IServiceContainer) private serviceContainer: IServiceContainer,
-        private readonly options?: TerminalCreationOptions,
+        private readonly options?: TerminalCreationOptions & { disposeOnClose?: boolean },
     ) {
-        const disposableRegistry = this.serviceContainer.get<Disposable[]>(IDisposableRegistry);
-        disposableRegistry.push(this);
+        const disposableRegistry = this.serviceContainer.get<IDisposableRegistry>(IDisposableRegistry);
         this.terminalHelper = this.serviceContainer.get<ITerminalHelper>(ITerminalHelper);
         this.terminalManager = this.serviceContainer.get<ITerminalManager>(ITerminalManager);
         this.terminalAutoActivator = this.serviceContainer.get<ITerminalAutoActivation>(ITerminalAutoActivation);
         this.applicationShell = this.serviceContainer.get<IApplicationShell>(IApplicationShell);
-        this.terminalManager.onDidCloseTerminal(this.terminalCloseHandler, this, disposableRegistry);
         this.terminalActivator = this.serviceContainer.get<ITerminalActivator>(ITerminalActivator);
+        this.terminalCloseListener = this.terminalManager.onDidCloseTerminal(this.terminalCloseHandler, this);
+        this.ownedServices = TerminalServiceOwner.getOrCreate(disposableRegistry).services;
+        this.ownedServices.add(this);
     }
     public dispose() {
-        this.terminal?.dispose();
-        this.disposeReplListener();
-
-        if (this.executeCommandListeners && this.executeCommandListeners.size > 0) {
-            this.executeCommandListeners.forEach((d) => {
-                d?.dispose();
-            });
+        if (this.disposed) {
+            return;
+        }
+        this.disposed = true;
+        this.ownedServices.delete(this);
+        this.terminalCloseListener?.dispose();
+        const terminal = this.terminal;
+        this.terminal = undefined;
+        this.pendingTerminal = undefined;
+        try {
+            terminal?.dispose();
+        } finally {
+            this.disposeReplListener();
+            this.pythonReplCommandQueue = [];
+            this.executeCommandListeners.forEach((disposable) => disposable?.dispose());
+            this.executeCommandListeners.clear();
+            this.terminalClosed.dispose();
         }
     }
     public async sendCommand(command: string, args: string[], _?: CancellationToken): Promise<void> {
-        await this.ensureTerminal();
+        const { terminal } = await this.ensureTerminal();
+        this.assertTerminalIsCurrent(terminal);
         const text = this.terminalHelper.buildCommandForTerminal(this.terminalShellType, command, args);
         if (!this.options?.hideFromUser) {
-            this.terminal!.show(true);
+            terminal.show(true);
         }
 
         await this.executeCommand(text, false);
     }
     /** @deprecated */
     public async sendText(text: string): Promise<void> {
-        await this.ensureTerminal();
+        const { terminal } = await this.ensureTerminal();
+        this.assertTerminalIsCurrent(terminal);
         if (!this.options?.hideFromUser) {
-            this.terminal!.show(true);
+            terminal.show(true);
         }
-        this.terminal!.sendText(text);
+        terminal.sendText(text);
     }
     public async executeCommand(
         commandLine: string,
         isPythonShell: boolean,
     ): Promise<TerminalShellExecution | undefined> {
+        if (this.disposed) {
+            return undefined;
+        }
         if (isPythonShell) {
             if (this.isReplReady) {
                 this.sendPythonShellCommand(commandLine);
@@ -214,57 +263,114 @@ export class TerminalService implements ITerminalService, Disposable {
     }
 
     public async show(preserveFocus: boolean = true): Promise<void> {
-        await this.ensureTerminal(preserveFocus);
+        const { terminal } = await this.ensureTerminal(preserveFocus);
+        this.assertTerminalIsCurrent(terminal);
         if (!this.options?.hideFromUser) {
-            this.terminal!.show(preserveFocus);
+            terminal.show(preserveFocus);
         }
     }
-    // TODO: Debt switch to Promise<Terminal> ---> breaks 20 tests
-    public async ensureTerminal(preserveFocus: boolean = true): Promise<void> {
+    public async ensureTerminal(preserveFocus: boolean = true): Promise<StartedTerminal> {
+        if (this.disposed) {
+            throw new Error('Terminal service is disposed');
+        }
+        if (this.pendingTerminal) {
+            const joined = this.pendingTerminal;
+            try {
+                return await joined;
+            } catch (error) {
+                // The caller that started this startup reports its failure. A caller that joined it reuses the
+                // terminal that is still current, as a later caller would.
+                if (!this.disposed && !this.pendingTerminal && this.terminal) {
+                    return { terminal: this.terminal };
+                }
+                throw error;
+            }
+        }
         if (this.terminal) {
-            return;
+            return { terminal: this.terminal };
         }
 
+        const pending = this.createTerminal(preserveFocus);
+        this.pendingTerminal = pending;
+        try {
+            return await pending;
+        } catch (error) {
+            // Keep a terminal that is still current, for example after a failed environment activation, so
+            // later commands reuse it and its close handler releases a one-shot service. Release a one-shot
+            // service here only when this startup left no terminal to close.
+            if (this.pendingTerminal === pending && !this.terminal && this.options?.disposeOnClose) {
+                dispose([this]);
+            }
+            throw error;
+        } finally {
+            if (this.pendingTerminal === pending) {
+                this.pendingTerminal = undefined;
+            }
+        }
+    }
+
+    private async createTerminal(preserveFocus: boolean): Promise<StartedTerminal> {
         if (useEnvExtension()) {
-            this.terminal = await ensureTerminalLegacy(this.options?.resource, {
+            const terminal = await ensureTerminalLegacy(this.options?.resource, {
                 name: this.options?.title || 'Python',
                 hideFromUser: this.options?.hideFromUser,
                 iconPath: this.options?.iconPath,
             });
-            return;
-        } else {
-            this.terminalShellType = this.terminalHelper.identifyTerminalShell(this.terminal);
-            this.terminal = this.terminalManager.createTerminal({
-                name: this.options?.title || 'Python',
-                hideFromUser: this.options?.hideFromUser,
-                iconPath: this.options?.iconPath,
-            });
-            this.terminalAutoActivator.disableAutoActivation(this.terminal);
-
-            await sleep(100);
-
-            await this.terminalActivator.activateEnvironmentInTerminal(this.terminal, {
-                resource: this.options?.resource,
-                preserveFocus,
-                interpreter: this.options?.interpreter,
-                hideFromUser: this.options?.hideFromUser,
-            });
+            if (this.disposed) {
+                terminal.dispose();
+                throw new Error('Terminal service is disposed');
+            }
+            if (terminal.exitStatus !== undefined) {
+                throw new Error('Terminal service was closed');
+            }
+            this.terminal = terminal;
+            return { terminal };
         }
+
+        this.terminalShellType = this.terminalHelper.identifyTerminalShell(this.terminal);
+        const terminal = this.terminalManager.createTerminal({
+            name: this.options?.title || 'Python',
+            hideFromUser: this.options?.hideFromUser,
+            iconPath: this.options?.iconPath,
+        });
+        this.terminal = terminal;
+        this.terminalAutoActivator.disableAutoActivation(terminal);
+
+        await sleep(100);
+        this.assertTerminalIsCurrent(terminal);
+        await this.terminalActivator.activateEnvironmentInTerminal(terminal, {
+            resource: this.options?.resource,
+            preserveFocus,
+            interpreter: this.options?.interpreter,
+            hideFromUser: this.options?.hideFromUser,
+        });
+        this.assertTerminalIsCurrent(terminal);
 
         if (!this.options?.hideFromUser) {
-            this.terminal.show(preserveFocus);
+            terminal.show(preserveFocus);
         }
 
         this.sendTelemetry().ignoreErrors();
-        return;
+        return { terminal };
     }
+
+    private assertTerminalIsCurrent(terminal: Terminal): void {
+        if (terminal !== this.terminal) {
+            throw new Error('Terminal service was closed');
+        }
+    }
+
     private terminalCloseHandler(terminal: Terminal) {
         if (terminal === this.terminal) {
-            this.terminalClosed.fire();
             this.terminal = undefined;
+            this.pendingTerminal = undefined;
             this.isReplReady = false;
             this.disposeReplListener();
             this.pythonReplCommandQueue = [];
+            this.terminalClosed.fire();
+            if (this.options?.disposeOnClose) {
+                this.dispose();
+            }
         }
     }
 
