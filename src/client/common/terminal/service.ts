@@ -285,14 +285,11 @@ export class TerminalService implements ITerminalService, Disposable {
         try {
             return await pending;
         } catch (error) {
-            if (this.pendingTerminal === pending) {
-                if (this.options?.disposeOnClose) {
-                    dispose([this]);
-                } else if (this.terminal) {
-                    const terminal = this.terminal;
-                    dispose([terminal]);
-                    this.terminalCloseHandler(terminal);
-                }
+            // Keep a terminal that is still current, for example after a failed environment activation, so
+            // later commands reuse it and its close handler releases a one-shot service. Release a one-shot
+            // service here only when this startup left no terminal to close.
+            if (this.pendingTerminal === pending && !this.terminal && this.options?.disposeOnClose) {
+                dispose([this]);
             }
             throw error;
         } finally {

@@ -301,38 +301,82 @@ suite('Terminal service lifetime', () => {
         sinon.assert.callOrder(activationComplete, terminalWrites[0]);
     });
 
-    test('a native activation rejection releases the uncached terminal and its ownership', async () => {
+    test('a retired startup rejection keeps later callers waiting for the replacement startup', async () => {
         const failure = new Error('environment activation failed');
-        activate.onFirstCall().rejects(failure);
-        const service = factory.createTerminalService();
-        const serviceDispose = sinon.spy(service, 'dispose');
+        const firstActivation = createDeferred<boolean>();
+        const replacementActivation = createDeferred<boolean>();
+        const firstStarted = createDeferred<void>();
+        const replacementStarted = createDeferred<void>();
+        activate.onFirstCall().callsFake(() => {
+            firstStarted.resolve();
+            return firstActivation.promise;
+        });
+        activate.onSecondCall().callsFake(() => {
+            replacementStarted.resolve();
+            return replacementActivation.promise;
+        });
+        const service = factory.getTerminalService({});
 
-        await assert.rejects(service.show(), (error) => error === failure);
+        const opening = service.show();
+        await firstStarted.promise;
+        closed.fire(terminals[0]);
+        const replacement = service.show();
+        await replacementStarted.promise;
+        firstActivation.reject(failure);
+        await assert.rejects(opening, (error) => error === failure);
+        const writing = service.sendText('print(1)');
+        await new Promise((resolve) => setImmediate(resolve));
 
-        assert.strictEqual(terminals.length, 1);
-        sinon.assert.calledOnce(terminalDisposals[0]);
-        sinon.assert.calledOnce(listenerDisposals[0]);
-        await disposeAll(registry);
-        sinon.assert.calledOnce(serviceDispose);
+        sinon.assert.notCalled(terminalWrites[1]);
+        replacementActivation.resolve(false);
+        await Promise.all([replacement, writing]);
+        assert.strictEqual(terminals.length, 2);
+        sinon.assert.notCalled(terminalWrites[0]);
+        sinon.assert.calledOnceWithExactly(terminalWrites[1], 'print(1)');
     });
 
-    test('a cached service retries native activation after disposing the failed terminal', async () => {
+    test('a cached service keeps sending commands when environment activation always fails', async () => {
         const failure = new Error('environment activation failed');
-        activate.onFirstCall().rejects(failure);
+        activate.rejects(failure);
         const service = factory.getTerminalService({});
         const close = sinon.spy();
         service.onDidCloseTerminal(close);
+        const executeCommand = sinon.spy();
 
-        await assert.rejects(service.show(), (error) => error === failure);
-        await service.sendText('print(1)');
+        const first = service.sendCommand('python', ['first.py']);
+        Object.assign(terminals[0], { shellIntegration: { executeCommand } });
+        await assert.rejects(first, (error) => error === failure);
+        await service.sendCommand('python', ['second.py']);
+        await service.sendCommand('python', ['third.py']);
 
-        assert.strictEqual(terminals.length, 2);
-        assert.deepStrictEqual(activate.args, [[terminals[0]], [terminals[1]]]);
-        sinon.assert.calledOnce(terminalDisposals[0]);
+        assert.strictEqual(terminals.length, 1);
+        sinon.assert.calledOnce(activate);
+        sinon.assert.calledTwice(executeCommand);
+        sinon.assert.notCalled(terminalDisposals[0]);
         sinon.assert.notCalled(listenerDisposals[0]);
-        sinon.assert.calledOnce(close);
-        sinon.assert.notCalled(terminalWrites[0]);
-        sinon.assert.calledOnceWithExactly(terminalWrites[1], 'print(1)');
+        sinon.assert.notCalled(close);
+    });
+
+    test('Create Terminal keeps its terminal when activation fails and releases it on close', async () => {
+        const failure = new Error('environment activation failed');
+        activate.rejects(failure);
+        const service = factory.createTerminalService(undefined, 'Python');
+        const serviceDispose = sinon.spy(service, 'dispose');
+
+        await assert.rejects(service.show(false), (error) => error === failure);
+
+        assert.strictEqual(terminals.length, 1);
+        sinon.assert.notCalled(terminalDisposals[0]);
+        sinon.assert.notCalled(listenerDisposals[0]);
+        sinon.assert.notCalled(serviceDispose);
+
+        closed.fire(terminals[0]);
+
+        sinon.assert.calledOnce(listenerDisposals[0]);
+        sinon.assert.calledOnce(serviceDispose);
+        await disposeAll(registry);
+        sinon.assert.calledOnce(serviceDispose);
+        sinon.assert.calledOnce(listenerDisposals[0]);
     });
 
     test('a retired REPL startup rejects promptly and leaves its replacement ready', async () => {
