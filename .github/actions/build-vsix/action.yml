@@ -81,6 +81,12 @@ runs:
         npx gulp prePublishBundle
       shell: bash
 
+    - name: Verify VSIX manifest resources
+      run: |
+        node --test build/verifyVsixContents.test.js
+        npx vsce ls | node build/verifyVsixContents.js
+      shell: bash
+
     - name: Build VSIX
       run: npx vsce package --target "${VSIX_TARGET}" --out ms-python-insiders.vsix --pre-release
       shell: bash
