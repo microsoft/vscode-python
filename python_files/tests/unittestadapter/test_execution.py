@@ -472,3 +472,83 @@ def test_symlink_with_project_root_path(mock_send_run_data) -> None:  # noqa: AR
         assert actual["cwd"] == os.fsdecode(destination), (
             f"CWD does not match symlink path: expected {os.fsdecode(destination)}, got {actual['cwd']}"
         )
+
+
+def test_setup_class_error_reported_on_tests(mock_send_run_data):
+    """Tests whose setUpClass raises should be reported as errors, not left without a result.
+
+    unittest reports the failure against a placeholder named "setUpClass (module.Class)",
+    which doesn't match any test id, so each test of the class needs its own result.
+    """
+    os.environ["TEST_RUN_PIPE"] = "fake"
+    test_ids = [
+        "test_setup_class_error.SetUpClassError.test_one",
+        "test_setup_class_error.SetUpClassError.test_two",
+        "test_setup_class_error.SetUpClassSkip.test_three",
+        "test_setup_class_error.NoSetUpClassError.test_four",
+    ]
+    actual = run_tests(
+        os.fspath(TEST_DATA_PATH),
+        test_ids,
+        "test_setup_class_error*",
+        None,
+        1,
+        None,
+    )
+    assert actual["status"] == "success"
+    result = actual["result"]
+    assert result is not None
+    assert set(result) == set(test_ids)
+
+    for test_id in test_ids[:2]:
+        assert result[test_id]["outcome"] == "error"
+        assert result[test_id]["test"] == test_id
+        assert "setUpClass failed" in str(result[test_id]["message"])
+        assert "setUpClass failed" in str(result[test_id]["traceback"])
+    assert result["test_setup_class_error.SetUpClassSkip.test_three"]["outcome"] == "skipped"
+    assert result["test_setup_class_error.NoSetUpClassError.test_four"]["outcome"] == "success"
+
+    # Results are also sent while the run is in progress, keyed by the test id.
+    sent_ids = {call.args[0]["test"] for call in mock_send_run_data.call_args_list}
+    assert sent_ids == set(test_ids)
+
+
+def test_setup_class_error_only_reports_requested_tests(mock_send_run_data):  # noqa: ARG001
+    """Only the tests that were asked for should get the setUpClass error."""
+    os.environ["TEST_RUN_PIPE"] = "fake"
+    test_id = "test_setup_class_error.SetUpClassError.test_one"
+    actual = run_tests(
+        os.fspath(TEST_DATA_PATH),
+        [test_id],
+        "test_setup_class_error*",
+        None,
+        1,
+        None,
+    )
+    result = actual["result"]
+    assert result is not None
+    assert list(result) == [test_id]
+    assert result[test_id]["outcome"] == "error"
+
+
+def test_setup_module_error_reported_on_tests(mock_send_run_data):  # noqa: ARG001
+    """Tests whose setUpModule raises should be reported as errors."""
+    os.environ["TEST_RUN_PIPE"] = "fake"
+    test_ids = [
+        "test_setup_module_error.ModuleOne.test_one",
+        "test_setup_module_error.ModuleTwo.test_two",
+    ]
+    actual = run_tests(
+        os.fspath(TEST_DATA_PATH),
+        test_ids,
+        "test_setup_module_error*",
+        None,
+        1,
+        None,
+    )
+    result = actual["result"]
+    assert result is not None
+    assert set(result) == set(test_ids)
+    for test_id in test_ids:
+        assert result[test_id]["outcome"] == "error"
+        assert "setUpModule failed" in str(result[test_id]["message"])
