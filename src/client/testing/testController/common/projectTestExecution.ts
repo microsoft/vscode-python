@@ -238,17 +238,18 @@ export async function executeTestsForProject(
 ): Promise<void> {
     const processedTestItemIds = new Set<string>();
     const uniqueTestCaseIds = new Set<string>();
+    const runIds = project.resultResolver.vsIdToRunId;
 
     // Mark items as started and collect test IDs (deduplicated to handle overlapping selections)
     for (const item of testItems) {
-        const testCaseNodes = getTestCaseNodesRecursive(item);
+        const testCaseNodes = getTestCaseNodesRecursive(item, runIds);
         for (const node of testCaseNodes) {
             if (processedTestItemIds.has(node.id)) {
                 continue;
             }
             processedTestItemIds.add(node.id);
             runInstance.started(node);
-            const runId = project.resultResolver.vsIdToRunId.get(node.id);
+            const runId = runIds.get(node.id);
             if (runId) {
                 uniqueTestCaseIds.add(runId);
             }
@@ -277,18 +278,17 @@ export async function executeTestsForProject(
     );
 }
 
-/** Recursively gets all leaf test case nodes from a test item tree. */
-export function getTestCaseNodesRecursive(item: TestItem): TestItem[] {
-    const results: TestItem[] = [];
-    if (item.children.size === 0) {
-        // This is a leaf node (test case)
-        results.push(item);
-    } else {
-        // Recursively get children
-        item.children.forEach((child) => {
-            results.push(...getTestCaseNodesRecursive(child));
-        });
+/** Collects discovered, runnable test cases without descending into their result nodes. */
+export function getTestCaseNodesRecursive(item: TestItem, runIds: ReadonlyMap<string, string>): TestItem[] {
+    // A unittest method stays runnable after execution adds subtest results as children.
+    if (runIds.has(item.id)) {
+        return [item];
     }
+
+    const results: TestItem[] = [];
+    item.children.forEach((child) => {
+        results.push(...getTestCaseNodesRecursive(child, runIds));
+    });
     return results;
 }
 
