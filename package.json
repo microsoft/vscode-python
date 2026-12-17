@@ -1726,7 +1726,7 @@
         "reflect-metadata": "^0.2.2",
         "rxjs": "^6.5.4",
         "rxjs-compat": "^6.5.4",
-        "semver": "^7.5.2",
+        "semver": "^7.8.6",
         "stack-trace": "0.0.10",
         "sudo-prompt": "^9.2.1",
         "tmp": "^0.2.7",
