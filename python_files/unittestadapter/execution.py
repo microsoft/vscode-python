@@ -3,8 +3,10 @@
 
 import atexit
 import enum
+import functools
 import os
 import pathlib
+import re
 import sys
 import sysconfig
 import traceback
@@ -52,10 +54,45 @@ class TestOutcomeEnum(str, enum.Enum):
     subtest_failure = "subtest-failure"
 
 
+# Names unittest gives the placeholder test (``unittest.suite._ErrorHolder``) it reports
+# when a class or module fixture fails, e.g. "setUpClass (test_module.TestClass)".
+# When one of these fails, none of the tests it guards run, so nothing is reported for them.
+FIXTURE_SETUP_ERROR_RE = re.compile(r"^(?P<fixture>setUpClass|setUpModule) \((?P<parent>.+)\)$")
+
+
+def _class_name(test: unittest.TestCase) -> str:
+    """Return the dotted class name unittest uses in fixture error descriptions."""
+    cls = type(test)
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
 class UnittestTestResult(unittest.TextTestResult):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tests: Optional[List[unittest.TestCase]] = None, **kwargs):
         self.formatted: Dict[str, Dict[str, Union[str, None]]] = {}
+        # Tests that are part of this run, used to report a failing setUpClass or
+        # setUpModule against the tests it prevented from running.
+        self.tests_in_run: List[unittest.TestCase] = tests or []
         super().__init__(*args, **kwargs)
+
+    def _tests_blocked_by_fixture(self, test: unittest.TestCase) -> List[unittest.TestCase]:
+        """Return the tests that did not run because of a failing class or module setup.
+
+        unittest reports these failures against a placeholder whose id is something like
+        "setUpClass (module.Class)", which does not match any test item, so the error
+        would otherwise not show up on any test.
+        """
+        # _ErrorHolder is private and missing from the type stubs, so look it up at runtime.
+        error_holder = getattr(unittest.suite, "_ErrorHolder", None)
+        if error_holder is None or not isinstance(test, error_holder):
+            return []
+        # For an _ErrorHolder, id() returns its description, e.g. "setUpClass (module.Class)".
+        match = FIXTURE_SETUP_ERROR_RE.match(test.id())
+        if match is None:
+            return []
+        parent = match.group("parent")
+        if match.group("fixture") == "setUpClass":
+            return [t for t in self.tests_in_run if _class_name(t) == parent]
+        return [t for t in self.tests_in_run if type(t).__module__ == parent]
 
     def startTest(self, test: unittest.TestCase):  # noqa: N802
         super().startTest(test)
@@ -69,6 +106,11 @@ class UnittestTestResult(unittest.TextTestResult):
         err: ErrorType,
     ):
         super().addError(test, err)
+        blocked = self._tests_blocked_by_fixture(test)
+        if blocked:
+            for blocked_test in blocked:
+                self.formatResult(blocked_test, TestOutcomeEnum.error, err)
+            return
         self.formatResult(test, TestOutcomeEnum.error, err)
 
     def addFailure(  # noqa: N802
@@ -85,6 +127,11 @@ class UnittestTestResult(unittest.TextTestResult):
 
     def addSkip(self, test: unittest.TestCase, reason: str):  # noqa: N802
         super().addSkip(test, reason)
+        blocked = self._tests_blocked_by_fixture(test)
+        if blocked:
+            for blocked_test in blocked:
+                self.formatResult(blocked_test, TestOutcomeEnum.skipped)
+            return
         self.formatResult(test, TestOutcomeEnum.skipped)
 
     def addExpectedFailure(self, test: unittest.TestCase, err: ErrorType):  # noqa: N802
@@ -164,6 +211,17 @@ def filter_tests(suite: unittest.TestSuite, test_ids: List[str]) -> unittest.Tes
     return filtered_suite
 
 
+def get_all_tests(suite: unittest.TestSuite) -> List[unittest.TestCase]:
+    """Return a flat list of all the test cases in the suite."""
+    tests = []
+    for test in suite:
+        if isinstance(test, unittest.TestCase):
+            tests.append(test)
+        else:
+            tests.extend(get_all_tests(test))
+    return tests
+
+
 def get_all_test_ids(suite: unittest.TestSuite) -> List[str]:
     """Return a list of all test ids in the suite."""
     test_ids = []
@@ -232,13 +290,6 @@ def run_tests(
             locals_ = False
         if verbosity is None:
             verbosity = 1
-        runner = unittest.TextTestRunner(
-            resultclass=UnittestTestResult,
-            tb_locals=locals_,
-            failfast=failfast,
-            verbosity=verbosity,
-        )
-
         # Discover tests at path with the file name as a pattern (if any).
         loader = unittest.TestLoader()
         suite = loader.discover(start_dir, pattern, top_level_dir)
@@ -252,6 +303,14 @@ def run_tests(
             missing_suite = loader.loadTestsFromNames(not_found)
             tailor.addTests(missing_suite)
 
+        runner = unittest.TextTestRunner(
+            resultclass=functools.partial(  # type: ignore[arg-type]
+                UnittestTestResult, tests=get_all_tests(tailor)
+            ),
+            tb_locals=locals_,
+            failfast=failfast,
+            verbosity=verbosity,
+        )
         result: UnittestTestResult = runner.run(tailor)  # type: ignore
 
         payload["result"] = result.formatted
