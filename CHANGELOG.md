@@ -3204,7 +3204,7 @@ part of!
 
 1. Fix environment variables not refreshing on env file edits.
    ([#3805](https://github.com/Microsoft/vscode-python/issues/3805))
-1. fix npm audit[high]: [Remote Code Execution](npmjs.com/advisories/1548)
+1. fix npm audit[high]: [Remote Code Execution](https://npmjs.com/advisories/1548)
    ([#14640](https://github.com/Microsoft/vscode-python/issues/14640))
 1. Ignore false positives when scraping environment variables.
    ([#14812](https://github.com/Microsoft/vscode-python/issues/14812))
