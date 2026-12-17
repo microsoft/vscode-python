@@ -1,4 +1,8 @@
 **/*.map
+**/*.map.disabled
+**/*.md
+!README.md
+!resources/walkthrough/*.md
 **/*.analyzer.html
 **/.env
 *.vsix
