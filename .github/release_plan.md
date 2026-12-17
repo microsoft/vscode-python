@@ -90,8 +90,8 @@ NOTE: this PR should make all CI relating to `main` be passing again (such as th
 
 ### Step 7: Execute the Release
 -   [ ] Make sure CI is passing for **`release/YYYY.minor`** release branch (🤖).
--   [ ] Check the [DevDiv CD](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024) pipeline for the **`release/YYYY.minor`** branch. The pipeline triggers on release branch pushes.
-    -   [ ] If no run started, click `run pipeline` and select the release branch for `branch/tag`.
+-   [ ] Check the [DevDiv stable pipeline](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024) for a publish-enabled run on the release branch at the intended commit. The YAML matches pushes to `release/*`, but do not rely on automatic queueing.
+    -   [ ] If no publish-enabled run was queued, select **Run pipeline**, choose the release branch (not `main`) under **Branch/tag**, and leave **Publish Extension** enabled. If a release run already exists, use that run or investigate any failures before retrying.
 	-   NOTE: Please opt to release the python extension close to when VS Code is released to align when release notes go out. When we bump the VS Code engine number, our extension will not go out to stable until the VS Code stable release but this only occurs when we bump the engine number.
 -   [ ] After the official Build artifact exists, run the opt-in [packaged compatibility report](../build/releaseCompatibility/README.md) against that exact VSIX and a fixed supported Environments partner, with explicit on/off profiles. Record failed/infrastructure outcomes; this report does not replace the existing approval gate.
 -   [ ] 🧍🧍 Get approval on the release on the [DevDiv CD](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024).
@@ -122,7 +122,7 @@ NOTE: this PR should make all CI relating to `main` be passing again (such as th
     -   [ ] Click `Save draft`.
 -   [ ] Publish the point release
     -   [ ] Make sure CI is passing for **`release/YYYY.minor`** release branch (🤖).
-    -   [ ] Check the [DevDiv CD](https://dev.azure.com/devdiv/DevDiv/_build?definitionId=29024) pipeline for the **`release/YYYY.minor`** branch. If no run started, click `run pipeline` and select the release branch for `branch/tag`.
+    -   [ ] Follow [Step 7](#step-7-execute-the-release) to check or manually queue the DevDiv stable run for the point-release commit.
     -   [ ] 🧍🧍 Get approval and approve the `Wait for Validation` stage to allow signing and publication to the marketplace.  🎉
     -   [ ] Verify the GitHub release is published.
 

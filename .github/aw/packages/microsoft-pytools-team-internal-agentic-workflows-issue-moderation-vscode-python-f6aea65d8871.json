@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "package": "microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python",
+  "source": "microsoft/pytools-team-internal/agentic-workflows/issue-moderation/vscode-python@4bb674dc25265fbac1db13496478bd93610a9469",
+  "resolvedCommit": "4bb674dc25265fbac1db13496478bd93610a9469",
+  "installer": "gh-aw v1.2.2",
+  "files": [
+    {
+      "source": "agentic-workflows/issue-moderation/vscode-python/issue-moderation.md",
+      "destination": ".github/workflows/issue-moderation.md",
+      "sha256": "7eff499e73010428169d41396c07373bbd8fa105f5ba33e77636f0b8d1b1a07b"
+    },
+    {
+      "source": "agentic-workflows/issue-moderation/common/issue-moderation.cjs",
+      "destination": ".github/workflows/shared/issue-moderation.cjs",
+      "sha256": "ececd28360ddcd4b392eba0ce18d1581f2c9a414d7f43bd614607e09587a17cc"
+    },
+    {
+      "source": "agentic-workflows/issue-moderation/common/issue-moderation.test.cjs",
+      "destination": ".github/workflows/shared/issue-moderation.test.cjs",
+      "sha256": "2ec7520e9b8718c2ab557e3cdb7a0f0c19cc976ad805243b412bc8a8ede8bb5f"
+    }
+  ]
+}

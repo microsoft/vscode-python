@@ -214,8 +214,11 @@ extends:
             templateContext:
               outputs:
                 - output: pipelineArtifact
-                  targetPath: $(Build.ArtifactStagingDirectory)
+                  targetPath: $(Build.ArtifactStagingDirectory)/npm-package
                   artifactName: pythonExtensionApi
+                  sbomPackageName: $(PackageName)
+                  sbomPackageVersion: $(PythonApiSbomVersion)
+                  sbomBuildComponentPath: $(PythonApiSbomComponentPath)
             steps:
               - checkout: self
                 clean: true
@@ -247,9 +250,25 @@ extends:
                 parameters:
                   package: $(PackageDirectory)
 
-              - script: npm pack --pack-destination $(Build.ArtifactStagingDirectory)
+              - script: node --test build/azure-pipelines/scripts/preparePythonApiSbom.test.js
+                workingDirectory: $(Build.SourcesDirectory)
+                displayName: Test npm package SBOM inputs
+
+              - script: |
+                  set -euo pipefail
+                  mkdir "$(Agent.TempDirectory)/python-extension-api-pack"
+                  npm pack --pack-destination "$(Agent.TempDirectory)/python-extension-api-pack"
                 workingDirectory: $(Build.SourcesDirectory)/$(PackageDirectory)
                 displayName: Pack npm package
+
+              - script: >-
+                  node build/azure-pipelines/scripts/preparePythonApiSbom.js
+                  "$(Agent.TempDirectory)/python-extension-api-pack"
+                  "$(Build.ArtifactStagingDirectory)/npm-package"
+                  "$(Agent.TempDirectory)"
+                  "$(PackageName)"
+                workingDirectory: $(Build.SourcesDirectory)
+                displayName: Stage npm package and SBOM inputs
 
       - stage: Publish
         displayName: Publish npm package
