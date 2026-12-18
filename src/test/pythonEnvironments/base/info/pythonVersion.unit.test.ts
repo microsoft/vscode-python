@@ -38,6 +38,9 @@ const VERSION_STRINGS: [string, PythonVersion][] = [
     ['3.3.1', ver(3, 3, 1)], // final
     ['3.9.0rc1', ver(3, 9, 0, 'candidate', 1)],
     ['2.7.11a3', ver(2, 7, 11, 'alpha', 3)],
+    ['3.15.0a0', ver(3, 15, 0, 'alpha', 0)],
+    ['3.15.0b0', ver(3, 15, 0, 'beta', 0)],
+    ['3.15.0rc0', ver(3, 15, 0, 'candidate', 0)],
 ];
 
 suite('pyenvs info - getShortVersionString', () => {
@@ -83,6 +86,12 @@ suite('pyenvs info - parseVersion', () => {
             ['3.3.1.final.0', ver(3, 3, 1, 'final', 0)],
             ['3.9.0.candidate.1', ver(3, 9, 0, 'candidate', 1)],
             ['2.7.11.alpha.3', ver(2, 7, 11, 'alpha', 3)],
+            ['3.15.0-alpha0', ver(3, 15, 0, 'alpha', 0)],
+            ['3.15.0-beta0', ver(3, 15, 0, 'beta', 0)],
+            ['3.15.0-candidate0', ver(3, 15, 0, 'candidate', 0)],
+            ['3.15.0.alpha.0', ver(3, 15, 0, 'alpha', 0)],
+            ['3.15.0.beta.0', ver(3, 15, 0, 'beta', 0)],
+            ['3.15.0.candidate.0', ver(3, 15, 0, 'candidate', 0)],
         ].forEach((data) => {
             const [text, expected] = data as [string, PythonVersion];
             test(`conversion works for '${text}'`, () => {
@@ -133,6 +142,10 @@ suite('pyenvs info - parseVersion', () => {
             ['python3.8.1b2.exe', ver(3, 8, 1, 'beta', 2)],
             ['3.8.1.build123.revDEADBEEF', ver(3, 8, 1)],
             ['3.8.1b2.build123.revDEADBEEF', ver(3, 8, 1, 'beta', 2)],
+            ['3.15.0a0.build123', ver(3, 15, 0, 'alpha', 0)],
+            ['3.15.0a00', ver(3, 15, 0)],
+            ['3.15.0-beta01', ver(3, 15, 0)],
+            ['3.15.0.candidate.00', ver(3, 15, 0)],
             // dirnames
             ['/x/y/z/python38/bin/python', ver(3, 8, -1)],
             ['/x/y/z/python/38/bin/python', ver(3, 8, -1)],

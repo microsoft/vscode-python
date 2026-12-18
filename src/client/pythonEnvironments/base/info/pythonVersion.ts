@@ -59,9 +59,9 @@ export function parseRelease(text: string): [PythonVersionRelease | undefined, s
         serialStr = '0';
     } else {
         for (const regex of [
-            /^(?:(a)|(b)|(rc))([1-9]\d*)(.*)$/,
-            /^-(?:(?:(alpha)|(beta)|(candidate))([1-9]\d*))(.*)$/,
-            /^\.(?:(?:(alpha)|(beta)|(candidate))\.([1-9]\d*))(.*)$/,
+            /^(?:(a)|(b)|(rc))([1-9]\d*|0(?!\d))(.*)$/,
+            /^-(?:(?:(alpha)|(beta)|(candidate))([1-9]\d*|0(?!\d)))(.*)$/,
+            /^\.(?:(?:(alpha)|(beta)|(candidate))\.([1-9]\d*|0(?!\d)))(.*)$/,
         ]) {
             match = text.match(regex);
             if (match) {
