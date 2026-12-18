@@ -682,4 +682,90 @@ suite('Terminal - Code Execution', () => {
             });
         });
     });
+
+    suite('Terminal Execution - Custom commandPrefix', () => {
+        let terminalSettings: TypeMoq.IMock<ITerminalSettings>;
+        let terminalService: TypeMoq.IMock<ITerminalService>;
+        let terminalFactory: TypeMoq.IMock<ITerminalServiceFactory>;
+        let executor: TerminalCodeExecutionProvider;
+
+        setup(() => {
+            terminalFactory = TypeMoq.Mock.ofType<ITerminalServiceFactory>();
+            terminalSettings = TypeMoq.Mock.ofType<ITerminalSettings>();
+            terminalService = TypeMoq.Mock.ofType<ITerminalService>();
+            const configService = TypeMoq.Mock.ofType<IConfigurationService>();
+            const workspace = TypeMoq.Mock.ofType<IWorkspaceService>();
+            const platform = TypeMoq.Mock.ofType<IPlatformService>();
+            const commandManager = TypeMoq.Mock.ofType<ICommandManager>();
+            const interpreterService = TypeMoq.Mock.ofType<IInterpreterService>();
+            const applicationShell = TypeMoq.Mock.ofType<IApplicationShell>();
+            const settings = TypeMoq.Mock.ofType<IPythonSettings>();
+
+            settings.setup((s) => s.terminal).returns(() => terminalSettings.object);
+            configService.setup((c) => c.getSettings(TypeMoq.It.isAny())).returns(() => settings.object);
+            platform.setup((p) => p.isWindows).returns(() => false);
+            terminalFactory
+                .setup((f) => f.getTerminalService(TypeMoq.It.isAny()))
+                .returns(() => terminalService.object);
+            terminalService
+                .setup((t) => t.sendCommand(TypeMoq.It.isAny(), TypeMoq.It.isAny()))
+                .returns(() => Promise.resolve());
+            interpreterService
+                .setup((s) => s.getActiveInterpreter(TypeMoq.It.isAny()))
+                .returns(() => Promise.resolve(({ path: '/usr/bin/python3' } as unknown) as PythonEnvironment));
+
+            executor = new TerminalCodeExecutionProvider(
+                terminalFactory.object,
+                configService.object,
+                workspace.object,
+                [],
+                platform.object,
+                interpreterService.object,
+                commandManager.object,
+                applicationShell.object,
+            );
+        });
+
+        test('Uses configured commandPrefix instead of Python interpreter when executing a file', async () => {
+            const file = Uri.file(path.join('workspace', 'app.py'));
+            terminalSettings.setup((t) => t.commandPrefix).returns(() => ['uv', 'run']);
+            terminalSettings.setup((t) => t.launchArgs).returns(() => ['--quiet']);
+            terminalSettings.setup((t) => t.executeInFileDir).returns(() => false);
+
+            await executor.executeFile(file);
+
+            terminalService.verify(
+                (t) => t.sendCommand('uv', ['run', '--quiet', file.fsPath.fileToCommandArgumentForPythonExt()]),
+                TypeMoq.Times.once(),
+            );
+        });
+
+        test('Trims whitespace and ignores empty entries in commandPrefix', async () => {
+            const file = Uri.file(path.join('workspace', 'script.py'));
+            terminalSettings.setup((t) => t.commandPrefix).returns(() => ['  poetry ', ' ', 'run  ']);
+            terminalSettings.setup((t) => t.launchArgs).returns(() => []);
+            terminalSettings.setup((t) => t.executeInFileDir).returns(() => false);
+
+            await executor.executeFile(file);
+
+            terminalService.verify(
+                (t) => t.sendCommand('poetry', ['run', file.fsPath.fileToCommandArgumentForPythonExt()]),
+                TypeMoq.Times.once(),
+            );
+        });
+
+        test('Falls back to Python interpreter when commandPrefix is empty', async () => {
+            const file = Uri.file(path.join('workspace', 'fallback.py'));
+            terminalSettings.setup((t) => t.commandPrefix).returns(() => ['  ', '']);
+            terminalSettings.setup((t) => t.launchArgs).returns(() => ['-u']);
+            terminalSettings.setup((t) => t.executeInFileDir).returns(() => false);
+
+            await executor.executeFile(file);
+
+            terminalService.verify(
+                (t) => t.sendCommand('/usr/bin/python3', ['-u', file.fsPath.fileToCommandArgumentForPythonExt()]),
+                TypeMoq.Times.once(),
+            );
+        });
+    });
 });

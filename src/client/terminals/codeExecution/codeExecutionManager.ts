@@ -23,6 +23,7 @@ import {
 } from '../../pythonEnvironments/creation/createEnvironmentTrigger';
 import { ReplType } from '../../repl/types';
 import { runInDedicatedTerminal, runInTerminal, useEnvExtension } from '../../envExt/api.internal';
+import { getNormalizedCommandPrefix } from './terminalCodeExecution';
 
 @injectable()
 export class CodeExecutionManager implements ICodeExecutionManager {
@@ -136,8 +137,22 @@ export class CodeExecutionManager implements ICodeExecutionManager {
             fileToExecute = fileAfterSave;
         }
 
-        // Check on setting terminal.executeInFileDir
+        // Check on setting terminal.commandPrefix
         const pythonSettings = this.configSettings.getSettings(file);
+        const commandPrefix = getNormalizedCommandPrefix(pythonSettings?.terminal?.commandPrefix);
+        if (commandPrefix.length > 0) {
+            const executionService = this.serviceContainer.get<ICodeExecutionService>(
+                ICodeExecutionService,
+                'standard',
+            );
+            await executionService.executeFile(fileToExecute, { newTerminalPerFile: dedicated });
+            if (this.shouldTerminalFocusOnStart(fileToExecute)) {
+                this.commandManager.executeCommand('workbench.action.terminal.focus');
+            }
+            return;
+        }
+
+        // Check on setting terminal.executeInFileDir
         let cwd = pythonSettings.terminal.executeInFileDir ? path.dirname(fileToExecute.fsPath) : undefined;
 
         // Check on setting terminal.launchArgs

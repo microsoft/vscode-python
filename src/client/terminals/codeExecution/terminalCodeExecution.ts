@@ -20,6 +20,13 @@ import { ICodeExecutionService } from '../../terminals/types';
 import { EventName } from '../../telemetry/constants';
 import { sendTelemetryEvent } from '../../telemetry';
 
+export function getNormalizedCommandPrefix(commandPrefix?: string[]): string[] {
+    if (!Array.isArray(commandPrefix)) {
+        return [];
+    }
+    return commandPrefix.map((part) => (typeof part === 'string' ? part.trim() : '')).filter(Boolean);
+}
+
 @injectable()
 export class TerminalCodeExecutionProvider implements ICodeExecutionService {
     private hasRanOutsideCurrentDrive = false;
@@ -123,6 +130,12 @@ export class TerminalCodeExecutionProvider implements ICodeExecutionService {
 
     // Overridden in subclasses, see djangoShellCodeExecution.ts
     public async getExecuteFileArgs(resource?: Uri, executeArgs: string[] = []): Promise<PythonExecInfo> {
+        const pythonSettings = this.configurationService.getSettings(resource);
+        const commandPrefix = getNormalizedCommandPrefix(pythonSettings.terminal.commandPrefix);
+        if (commandPrefix.length > 0) {
+            const launchArgs = pythonSettings.terminal.launchArgs ?? [];
+            return buildPythonExecInfo(commandPrefix, [...launchArgs, ...executeArgs]);
+        }
         return this.getExecutableInfo(resource, executeArgs);
     }
     private getTerminalService(resource: Resource, options?: { newTerminalPerFile: boolean }): ITerminalService {

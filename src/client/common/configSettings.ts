@@ -372,6 +372,7 @@ export class PythonSettings implements IPythonSettings {
         this.terminal = this.terminal
             ? this.terminal
             : {
+                  commandPrefix: [],
                   executeInFileDir: true,
                   focusAfterLaunch: false,
                   launchArgs: [],
