@@ -1230,4 +1230,121 @@ suite('End to End Tests: test adapters', () => {
             `Time per result should be minimal: ${timePerResult.toFixed(2)}ms per result (should be under 10ms)`,
         );
     });
+
+    test('pytest execution adapter debug mode triggers debugLauncher with correct options', async () => {
+        // Arrange: wire up result resolver
+        resultResolver = new PythonResultResolver(testController, pytestProvider, workspaceUri);
+        workspaceUri = Uri.file(rootPathSmallWorkspace);
+        configService.getSettings(workspaceUri).testing.pytestArgs = [];
+
+        const executionAdapter = new PytestTestExecutionAdapter(configService, resultResolver, envVarsService);
+
+        const testRun = typeMoq.Mock.ofType<TestRun>();
+        testRun
+            .setup((t) => t.token)
+            .returns(() => ({ onCancellationRequested: () => undefined } as any));
+        testRun.setup((t) => t.appendOutput(typeMoq.It.isAny())).returns(() => false);
+
+        // Stub the debug launcher so we don't need a real VS Code debug session.
+        let capturedLaunchOptions: unknown;
+        const debugLauncherStub = {
+            launchDebugger: sinon
+                .stub()
+                .callsFake((opts: unknown, _callback: () => void, _sessionOpts: unknown) => {
+                    capturedLaunchOptions = opts;
+                    _callback();
+                    return Promise.resolve();
+                }),
+        };
+
+        // Act
+        await executionAdapter.runTests(
+            workspaceUri,
+            [`${rootPathSmallWorkspace}/test_simple.py::test_a`],
+            TestRunProfileKind.Debug,
+            testRun.object,
+            pythonExecFactory,
+            debugLauncherStub as any,
+        );
+
+        // Assert: debugLauncher must have been called exactly once
+        assert.strictEqual(
+            debugLauncherStub.launchDebugger.callCount,
+            1,
+            'Expected debugLauncher.launchDebugger to be called exactly once for a debug run',
+        );
+
+        // Assert: LaunchOptions carries correct test provider
+        const launchOpts = capturedLaunchOptions as Record<string, unknown>;
+        assert.strictEqual(
+            launchOpts.testProvider,
+            PYTEST_PROVIDER,
+            `Expected testProvider to be '${PYTEST_PROVIDER}', got '${launchOpts.testProvider}'`,
+        );
+        assert.ok(launchOpts.cwd, 'Expected cwd to be set in LaunchOptions');
+
+        // pytest debug mode must inject --capture=no so output is not swallowed
+        const args = launchOpts.args as string[];
+        assert.ok(Array.isArray(args), 'Expected args to be an array in LaunchOptions');
+        const hasCaptureDisabled = args.includes('-s') || args.some((a) => a.startsWith('--capture'));
+        assert.ok(hasCaptureDisabled, 'Expected pytest debug args to disable output capture (--capture=no or -s)');
+    });
+
+    test('unittest execution adapter debug mode triggers debugLauncher with correct options', async () => {
+        // Arrange
+        resultResolver = new PythonResultResolver(testController, unittestProvider, workspaceUri);
+        workspaceUri = Uri.file(rootPathSmallWorkspace);
+        configService.getSettings(workspaceUri).testing.unittestArgs = ['-s', '.', '-p', '*test*.py'];
+
+        const executionAdapter = new UnittestTestExecutionAdapter(configService, resultResolver, envVarsService);
+
+        const testRun = typeMoq.Mock.ofType<TestRun>();
+        testRun
+            .setup((t) => t.token)
+            .returns(() => ({ onCancellationRequested: () => undefined } as any));
+        testRun.setup((t) => t.appendOutput(typeMoq.It.isAny())).returns(() => false);
+
+        let capturedLaunchOptions: unknown;
+        const debugLauncherStub = {
+            launchDebugger: sinon
+                .stub()
+                .callsFake((opts: unknown, _callback: () => void, _sessionOpts: unknown) => {
+                    capturedLaunchOptions = opts;
+                    _callback();
+                    return Promise.resolve();
+                }),
+        };
+
+        // Act
+        await executionAdapter.runTests(
+            workspaceUri,
+            ['test_simple.SimpleClass.test_simple_unit'],
+            TestRunProfileKind.Debug,
+            testRun.object,
+            pythonExecFactory,
+            debugLauncherStub as any,
+        );
+
+        // Assert: launcher called once
+        assert.strictEqual(
+            debugLauncherStub.launchDebugger.callCount,
+            1,
+            'Expected debugLauncher.launchDebugger to be called exactly once for a debug run',
+        );
+
+        // Assert: LaunchOptions carries correct test provider
+        const launchOpts = capturedLaunchOptions as Record<string, unknown>;
+        assert.strictEqual(
+            launchOpts.testProvider,
+            UNITTEST_PROVIDER,
+            `Expected testProvider to be '${UNITTEST_PROVIDER}', got '${launchOpts.testProvider}'`,
+        );
+        assert.ok(launchOpts.cwd, 'Expected cwd to be set in LaunchOptions');
+
+        // Assert: test IDs are forwarded through the pipe name
+        assert.ok(
+            launchOpts.runTestIdsPort,
+            'Expected runTestIdsPort to be set so test IDs reach the debug session',
+        );
+    });
 });
