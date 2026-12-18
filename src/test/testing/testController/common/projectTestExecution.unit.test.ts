@@ -340,6 +340,25 @@ suite('Project Test Execution', () => {
             expect(result).to.have.length(3);
             expect(new Set(result)).to.deep.equal(new Set([leaf1, leaf2, leaf3]));
         });
+
+        test('should return a test case instead of the subtest result items under it', () => {
+            // Mock - a discovered test case (runnable tags, can't resolve children) that
+            // holds subtest result items added by a previous run
+            const subtest1 = createMockTestItem('(value=1)', '/test.py');
+            const subtest2 = createMockTestItem('(value=2)', '/test.py');
+            const testCase = createMockTestItem('test_with_subtests', '/test.py', [subtest1, subtest2]);
+            testCase.tags = [{ id: 'python-run' }, { id: 'python-debug' }];
+            const plainTest = createMockTestItem('test_plain', '/test.py');
+            const classItem = createMockTestItem('TestClass', '/test.py', [testCase, plainTest]);
+            classItem.canResolveChildren = true;
+
+            // Run
+            const result = getTestCaseNodesRecursive(classItem);
+
+            // Assert
+            expect(result).to.have.length(2);
+            expect(new Set(result)).to.deep.equal(new Set([testCase, plainTest]));
+        });
     });
 
     // ===== executeTestsForProject Tests =====
@@ -401,6 +420,31 @@ suite('Project Test Execution', () => {
             // Assert - use Set for order-agnostic comparison
             const passedTestIds = project.executionAdapterStub.firstCall.args[1] as string[];
             expect(new Set(passedTestIds)).to.deep.equal(new Set(['path/to/test1', 'path/to/test2']));
+        });
+
+        test('should still run a test case that has subtest results from a previous run', async () => {
+            // Mock - after a run, subtest results are added as children of their test
+            // case; those children have no run ID
+            const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
+            project.resultResolver.vsIdToRunId.set('test_sub', 'test.Tests.test_sub');
+            project.resultResolver.vsIdToRunId.set('test_plain', 'test.Tests.test_plain');
+            const subtest = createMockTestItem('test.Tests.test_sub (value=1)', '/workspace/proj/test.py');
+            const testCase = createMockTestItem('test_sub', '/workspace/proj/test.py', [subtest]);
+            testCase.tags = [{ id: 'python-run' }, { id: 'python-debug' }];
+            const plainTest = createMockTestItem('test_plain', '/workspace/proj/test.py');
+            const fileItem = createMockTestItem('test.py', '/workspace/proj/test.py', [testCase, plainTest]);
+            fileItem.canResolveChildren = true;
+            const runMock = createMockTestRun();
+            const request = { profile: { kind: TestRunProfileKind.Run } } as TestRunRequest;
+            const deps = createMockDependencies();
+
+            // Run
+            await executeTestsForProject(project, [fileItem], runMock.object, request, deps);
+
+            // Assert
+            const passedTestIds = project.executionAdapterStub.firstCall.args[1] as string[];
+            expect(new Set(passedTestIds)).to.deep.equal(new Set(['test.Tests.test_sub', 'test.Tests.test_plain']));
+            runMock.verify((r) => r.started(testCase), typemoq.Times.once());
         });
 
         test('should skip execution when no items have vsIdToRunId mappings', async () => {

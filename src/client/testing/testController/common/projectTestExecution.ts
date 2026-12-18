@@ -277,11 +277,17 @@ export async function executeTestsForProject(
     );
 }
 
-/** Recursively gets all leaf test case nodes from a test item tree. */
+/**
+ * Recursively gets all test case nodes from a test item tree.
+ *
+ * A test case is a leaf node, or a discovered test item that can't resolve children
+ * (tagged runnable). The latter can have children that hold the subtest results of a
+ * previous run; those have no run ID, so the test case itself must be run instead.
+ */
 export function getTestCaseNodesRecursive(item: TestItem): TestItem[] {
     const results: TestItem[] = [];
-    if (item.children.size === 0) {
-        // This is a leaf node (test case)
+    if (item.children.size === 0 || (!item.canResolveChildren && item.tags.length > 0)) {
+        // This is a test case
         results.push(item);
     } else {
         // Recursively get children
