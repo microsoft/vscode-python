@@ -612,3 +612,89 @@ def test_symlink_with_project_root_path():
                 # Print the actual_item in JSON format if an assertion fails
                 print(json.dumps(actual_item, indent=4))
                 pytest.fail(str(e))
+
+
+SESSION_LEVEL_ITEM_CONFTESTS = {
+    # pytest-checkdocs returns an item straight from pytest_collect_file, so for a
+    # pyproject.toml in the root folder the item's parent is the root directory.
+    "collect_file": (
+        "import pytest\n"
+        "\n"
+        "\n"
+        "class ProjectItem(pytest.Item):\n"
+        "    def runtest(self):\n"
+        "        pass\n"
+        "\n"
+        "\n"
+        "def pytest_collect_file(file_path, parent):\n"
+        '    if file_path.name == "pyproject.toml":\n'
+        '        return ProjectItem.from_parent(parent, name="project")\n'
+    ),
+    "session_parent": (
+        "import pytest\n"
+        "\n"
+        "\n"
+        "class ProjectItem(pytest.Item):\n"
+        "    def runtest(self):\n"
+        "        pass\n"
+        "\n"
+        "\n"
+        "def pytest_collection_modifyitems(session, config, items):\n"
+        '    items.append(ProjectItem.from_parent(parent=session, name="project"))\n'
+    ),
+}
+
+
+@pytest.mark.parametrize("conftest", SESSION_LEVEL_ITEM_CONFTESTS.keys())
+def test_item_whose_parent_is_the_root(tmp_path, conftest):
+    """Items whose parent is the session or the root folder are discovered.
+
+    Before the fix, such an item got a file node with the session's own path, so
+    build_nested_folders walked up to the filesystem root and discovery failed with
+    "Infinite loop occurred in build_nested_folders".
+    """
+    (tmp_path / "conftest.py").write_text(SESSION_LEVEL_ITEM_CONFTESTS[conftest], encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_simple.py").write_text(
+        "def test_one():\n    assert True\n", encoding="utf-8"
+    )
+
+    actual = helpers.runner_with_cwd(["--collect-only"], tmp_path)
+    assert actual
+    actual_item = actual[0]
+    assert actual_item.get("status") == "success", actual_item.get("error")
+    session_node = actual_item["tests"]
+    assert session_node["path"] == os.fspath(tmp_path)
+    children = {child["name"]: child for child in session_node["children"]}
+    assert children["project"]["type_"] == "test"
+    assert children["project"]["id_"] == f"{os.fspath(tmp_path)}::project"
+    file_node = children["tests"]["children"][0]
+    assert file_node["name"] == "test_simple.py"
+    assert [test["name"] for test in file_node["children"]] == ["test_one"]
+
+
+def test_root_item_above_project_root(tmp_path):
+    """A root-folder item is discovered when PROJECT_ROOT_PATH is a subfolder of it."""
+    (tmp_path / "conftest.py").write_text(
+        SESSION_LEVEL_ITEM_CONFTESTS["collect_file"], encoding="utf-8"
+    )
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    project = tmp_path / "backend"
+    (project / "tests").mkdir(parents=True)
+    (project / "tests" / "test_simple.py").write_text(
+        "def test_one():\n    assert True\n", encoding="utf-8"
+    )
+
+    actual = helpers.runner_with_cwd_env(
+        ["--collect-only"], tmp_path, {"PROJECT_ROOT_PATH": os.fspath(project)}
+    )
+    assert actual
+    actual_item = actual[0]
+    assert actual_item.get("status") == "success", actual_item.get("error")
+    session_node = actual_item["tests"]
+    assert session_node["path"] == os.fspath(project)
+    children = {child["name"]: child for child in session_node["children"]}
+    assert children["project"]["type_"] == "test"
+    file_node = children["tests"]["children"][0]
+    assert [test["name"] for test in file_node["children"]] == ["test_one"]
