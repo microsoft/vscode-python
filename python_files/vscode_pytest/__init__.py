@@ -709,6 +709,7 @@ def build_test_tree(session: pytest.Session) -> TestNode:
     file_nodes_dict: dict[str, TestNode] = {}
     class_nodes_dict: dict[str, TestNode] = {}
     function_nodes_dict: dict[str, TestNode] = {}
+    session_level_items: list[TestNode | TestItem] = []
 
     # Check to see if the global variable for symlink path is set
     if SYMLINK_PATH:
@@ -769,6 +770,15 @@ def build_test_tree(session: pytest.Session) -> TestNode:
                     test_case.parent,
                 )
             )
+            session_path = session_node["path"]
+            if parent_path == session_path or parent_path in session_path.parents:
+                # The parent is the session or a directory node at or above the
+                # session folder, e.g. an item returned straight from
+                # pytest_collect_file (pytest-checkdocs). A file node with that path
+                # would send build_nested_folders up past the session to the
+                # filesystem root, so list the item under the session node instead.
+                session_level_items.append(test_node)
+                continue
             parent_path_key = cached_fsdecode(parent_path)
             parent_test_case = file_nodes_dict.get(parent_path_key)
             if parent_test_case is None:
@@ -780,6 +790,8 @@ def build_test_tree(session: pytest.Session) -> TestNode:
         file_nodes_dict, session_node, session_children_dict
     )
     session_node["children"] = Children(session_children_dict)
+    for item in session_level_items:
+        session_node["children"].add(item)
 
     return session_node
 
