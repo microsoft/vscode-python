@@ -94,7 +94,6 @@ export function createMockProjectAdapter(config: MockProjectAdapterConfig): Mock
         vsIdToRunId: new Map<string, string>(),
         runIdToVSid: new Map<string, string>(),
         runIdToTestItem: new Map<string, TestItem>(),
-        detailedCoverageMap: new Map(),
         resolveDiscovery: () => Promise.resolve(),
         resolveExecution: () => {},
     } as unknown) as ITestResultResolver;

@@ -1,7 +1,16 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import { TestRun, Uri, FileCoverage } from 'vscode';
+import {
+    CancellationToken,
+    TestRun,
+    TestRunProfile,
+    TestRunProfileKind,
+    TestRunRequest,
+    Uri,
+    FileCoverage,
+    FileCoverageDetail,
+} from 'vscode';
 import * as typemoq from 'typemoq';
 import * as assert from 'assert';
 import { TestCoverageHandler } from '../../../../client/testing/testController/common/testCoverageHandler';
@@ -16,8 +25,82 @@ suite('TestCoverageHandler', () => {
         runInstanceMock = typemoq.Mock.ofType<TestRun>();
     });
 
+    function coverageProfile() {
+        const profile = { kind: TestRunProfileKind.Coverage } as TestRunProfile;
+        TestCoverageHandler.setupCoverage({ profile } as TestRunRequest);
+        return profile;
+    }
+
+    // TypeMoq copies callback arguments, but VS Code reuses the exact FileCoverage instance.
+    function recordingRun(files: FileCoverage[]): TestRun {
+        return {
+            addCoverage(file: FileCoverage) {
+                files.push(file);
+            },
+        } as TestRun;
+    }
+
+    async function collectDetails(payload: CoveragePayload) {
+        const profile = coverageProfile();
+        const files: FileCoverage[] = [];
+        const run = recordingRun(files);
+        coverageHandler.processCoverage(payload, run);
+        const details = new Map<string, FileCoverageDetail[]>();
+        for (const file of files) {
+            details.set(file.uri.fsPath, await profile.loadDetailedCoverage!(run, file, {} as CancellationToken));
+        }
+        return details;
+    }
+
+    suite('setupCoverage', () => {
+        test('leaves non-coverage profiles unchanged', () => {
+            const profile = { kind: TestRunProfileKind.Run } as TestRunProfile;
+            TestCoverageHandler.setupCoverage({ profile } as TestRunRequest);
+            assert.strictEqual(profile.loadDetailedCoverage, undefined);
+        });
+
+        test('loads details for both workspace roots and keeps earlier runs distinct', async () => {
+            const profile = coverageProfile();
+            const files: FileCoverage[] = [];
+            const run = recordingRun(files);
+            const nextRun = recordingRun(files);
+            const report = (target: TestRun, root: string, line: number) => {
+                coverageHandler.processCoverage(
+                    {
+                        coverage: true,
+                        cwd: root,
+                        result: {
+                            [`${root}/foo.py`]: {
+                                lines_covered: [line],
+                                lines_missed: [],
+                                executed_branches: 0,
+                                total_branches: -1,
+                            },
+                        },
+                        error: '',
+                    },
+                    target,
+                );
+            };
+
+            report(run, '/a', 1);
+            report(run, '/b', 2);
+            TestCoverageHandler.setupCoverage({ profile } as TestRunRequest);
+            report(nextRun, '/a', 3);
+
+            assert.strictEqual(files.length, 3);
+            const token = {} as CancellationToken;
+            for (const [i, file] of files.entries()) {
+                const details = await profile.loadDetailedCoverage!(i === 2 ? nextRun : run, file, token);
+                assert.strictEqual((details[0] as any).location.start.line, i);
+            }
+            const unknown = new FileCoverage(files[0].uri, files[0].statementCoverage);
+            assert.deepStrictEqual(await profile.loadDetailedCoverage!(run, unknown, token), []);
+        });
+    });
+
     suite('processCoverage', () => {
-        test('should return empty map for undefined result', () => {
+        test('should emit no coverage for an undefined result', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -25,10 +108,9 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             assert.strictEqual(result.size, 0);
-            runInstanceMock.verify((r) => r.addCoverage(typemoq.It.isAny()), typemoq.Times.never());
         });
 
         test('should create FileCoverage for each file', () => {
@@ -85,7 +167,7 @@ suite('TestCoverageHandler', () => {
             assert.strictEqual(capturedCoverage!.uri.fsPath, Uri.file('/path/to/file.py').fsPath);
         });
 
-        test('should return detailed coverage map with correct keys', () => {
+        test('should report coverage for both file paths', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -106,14 +188,14 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             assert.strictEqual(result.size, 2);
             assert.ok(result.has(Uri.file('/path/to/file1.py').fsPath));
             assert.ok(result.has(Uri.file('/path/to/file2.py').fsPath));
         });
 
-        test('should handle empty coverage data', () => {
+        test('should handle empty coverage data', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -121,12 +203,12 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             assert.strictEqual(result.size, 0);
         });
 
-        test('should handle file with no covered lines', () => {
+        test('should handle file with no covered lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -141,14 +223,14 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
             assert.strictEqual(detailedCoverage!.length, 3); // Only missed lines
         });
 
-        test('should handle file with no missed lines', () => {
+        test('should handle file with no missed lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -163,14 +245,14 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
             assert.strictEqual(detailedCoverage!.length, 3); // Only covered lines
         });
 
-        test('should handle undefined lines_covered', () => {
+        test('should handle undefined lines_covered', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -185,14 +267,14 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
             assert.strictEqual(detailedCoverage!.length, 2); // Only missed lines
         });
 
-        test('should handle undefined lines_missed', () => {
+        test('should handle undefined lines_missed', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -207,7 +289,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -306,7 +388,7 @@ suite('TestCoverageHandler', () => {
     });
 
     suite('createDetailedCoverage', () => {
-        test('should create StatementCoverage for covered lines', () => {
+        test('should create StatementCoverage for covered lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -321,7 +403,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -333,7 +415,7 @@ suite('TestCoverageHandler', () => {
             });
         });
 
-        test('should create StatementCoverage for missed lines', () => {
+        test('should create StatementCoverage for missed lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -348,7 +430,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -360,7 +442,7 @@ suite('TestCoverageHandler', () => {
             });
         });
 
-        test('should convert 1-indexed to 0-indexed line numbers for covered lines', () => {
+        test('should convert 1-indexed to 0-indexed line numbers for covered lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -375,7 +457,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -388,7 +470,7 @@ suite('TestCoverageHandler', () => {
             assert.strictEqual((detailedCoverage![2] as any).location.start.line, 9);
         });
 
-        test('should convert 1-indexed to 0-indexed line numbers for missed lines', () => {
+        test('should convert 1-indexed to 0-indexed line numbers for missed lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -403,7 +485,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -416,7 +498,7 @@ suite('TestCoverageHandler', () => {
             assert.strictEqual((detailedCoverage![2] as any).location.start.line, 11);
         });
 
-        test('should handle large line numbers', () => {
+        test('should handle large line numbers', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -431,7 +513,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -443,7 +525,7 @@ suite('TestCoverageHandler', () => {
             assert.strictEqual((detailedCoverage![2] as any).location.start.line, 9999);
         });
 
-        test('should create detailed coverage with both covered and missed lines', () => {
+        test('should create detailed coverage with both covered and missed lines', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -458,7 +540,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);
@@ -472,7 +554,7 @@ suite('TestCoverageHandler', () => {
             assert.strictEqual(notCovered.length, 3);
         });
 
-        test('should set range to cover entire line', () => {
+        test('should set range to cover entire line', async () => {
             const payload: CoveragePayload = {
                 coverage: true,
                 cwd: '/foo/bar',
@@ -487,7 +569,7 @@ suite('TestCoverageHandler', () => {
                 error: '',
             };
 
-            const result = coverageHandler.processCoverage(payload, runInstanceMock.object);
+            const result = await collectDetails(payload);
 
             const detailedCoverage = result.get(Uri.file('/path/to/file.py').fsPath);
             assert.ok(detailedCoverage);

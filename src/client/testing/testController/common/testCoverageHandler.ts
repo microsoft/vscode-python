@@ -1,23 +1,33 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import { TestRun, Uri, TestCoverageCount, FileCoverage, FileCoverageDetail, StatementCoverage, Range } from 'vscode';
+import {
+    TestRun,
+    TestRunRequest,
+    TestRunProfileKind,
+    Uri,
+    TestCoverageCount,
+    FileCoverage,
+    FileCoverageDetail,
+    StatementCoverage,
+    Range,
+} from 'vscode';
 import { CoveragePayload, FileCoverageMetrics } from './types';
 
-/**
- * Stateless handler for processing coverage payloads and creating coverage objects.
- * This handler is shared across all workspaces and contains no instance state.
- */
-export class TestCoverageHandler {
-    /**
-     * Process coverage payload
-     * Pure function - returns coverage data without storing it
-     */
-    public processCoverage(payload: CoveragePayload, runInstance: TestRun): Map<string, FileCoverageDetail[]> {
-        const detailedCoverageMap = new Map<string, FileCoverageDetail[]>();
+// VS Code passes the same FileCoverage instance back to loadDetailedCoverage.
+// Keep details with that entry, even when another workspace or run covers the same path.
+const coverageDetails = new WeakMap<FileCoverage, FileCoverageDetail[]>();
 
+export class TestCoverageHandler {
+    public static setupCoverage(request: TestRunRequest): void {
+        if (request.profile?.kind === TestRunProfileKind.Coverage) {
+            request.profile.loadDetailedCoverage = (_run, file) => Promise.resolve(coverageDetails.get(file) ?? []);
+        }
+    }
+
+    public processCoverage(payload: CoveragePayload, runInstance: TestRun): void {
         if (payload.result === undefined) {
-            return detailedCoverageMap;
+            return;
         }
 
         for (const [key, value] of Object.entries(payload.result)) {
@@ -26,17 +36,15 @@ export class TestCoverageHandler {
 
             // Create FileCoverage object and add to run instance
             const fileCoverage = this.createFileCoverage(Uri.file(fileNameStr), fileCoverageMetrics);
-            runInstance.addCoverage(fileCoverage);
 
             // Create detailed coverage array for this file
             const detailedCoverage = this.createDetailedCoverage(
                 fileCoverageMetrics.lines_covered ?? [],
                 fileCoverageMetrics.lines_missed ?? [],
             );
-            detailedCoverageMap.set(Uri.file(fileNameStr).fsPath, detailedCoverage);
+            coverageDetails.set(fileCoverage, detailedCoverage);
+            runInstance.addCoverage(fileCoverage);
         }
-
-        return detailedCoverageMap;
     }
 
     /**

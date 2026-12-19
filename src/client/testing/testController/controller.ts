@@ -17,7 +17,6 @@ import {
     Uri,
     EventEmitter,
     TextDocument,
-    FileCoverageDetail,
     TestRun,
     MarkdownString,
 } from 'vscode';
@@ -48,6 +47,7 @@ import { IEnvironmentVariablesProvider } from '../../common/variables/types';
 import { ProjectAdapter } from './common/projectAdapter';
 import { TestProjectRegistry } from './common/testProjectRegistry';
 import { createTestAdapters, getProjectId } from './common/projectUtils';
+import { TestCoverageHandler } from './common/testCoverageHandler';
 import { executeTestsForProjects } from './common/projectTestExecution';
 import { useEnvExtension, getEnvExtApi } from '../../envExt/api.internal';
 import { DidChangeEnvironmentEventArgs, DidChangePythonProjectsEventArgs, PythonProject } from '../../envExt/types';
@@ -857,6 +857,7 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
     }
 
     private async runTests(request: TestRunRequest, token: CancellationToken): Promise<void> {
+        TestCoverageHandler.setupCoverage(request);
         const workspaces = this.getWorkspacesForTestRun(request);
         const runInstance = this.testController.createTestRun(
             request,
@@ -956,8 +957,6 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
             return;
         }
 
-        this.setupCoverageIfNeeded(request, testAdapter);
-
         if (settings.testing.pytestEnabled) {
             await this.executeTestsForProvider(
                 workspace,
@@ -998,27 +997,6 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
             }
         });
         return testItems;
-    }
-
-    /**
-     * Sets up detailed coverage loading if the run profile is for coverage.
-     */
-    private setupCoverageIfNeeded(request: TestRunRequest, testAdapter: WorkspaceTestAdapter): void {
-        // no profile will have TestRunProfileKind.Coverage if rewrite isn't enabled
-        if (request.profile?.kind && request.profile?.kind === TestRunProfileKind.Coverage) {
-            request.profile.loadDetailedCoverage = (
-                _testRun: TestRun,
-                fileCoverage,
-                _token,
-            ): Thenable<FileCoverageDetail[]> => {
-                const details = testAdapter.resultResolver.detailedCoverageMap.get(fileCoverage.uri.fsPath);
-                if (details === undefined) {
-                    // given file has no detailed coverage data
-                    return Promise.resolve([]);
-                }
-                return Promise.resolve(details);
-            };
-        }
     }
 
     /**
