@@ -4,15 +4,7 @@
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import * as typemoq from 'typemoq';
-import {
-    CancellationToken,
-    CancellationTokenSource,
-    TestRun,
-    TestRunProfile,
-    TestRunProfileKind,
-    TestRunRequest,
-    Uri,
-} from 'vscode';
+import { CancellationTokenSource, TestRunProfileKind, TestRunRequest } from 'vscode';
 import {
     createMockDependencies,
     createMockProjectAdapter,
@@ -26,7 +18,6 @@ import {
     findProjectForTestItem,
     getTestCaseNodesRecursive,
     groupTestItemsByProject,
-    setupCoverageForProjects,
 } from '../../../../client/testing/testController/common/projectTestExecution';
 import * as telemetry from '../../../../client/telemetry';
 import { EventName } from '../../../../client/telemetry/constants';
@@ -579,27 +570,6 @@ suite('Project Test Execution', () => {
             expect(proj2.executionAdapterStub.calledOnce).to.be.true;
         });
 
-        test('should configure loadDetailedCoverage callback when run profile is Coverage', async () => {
-            // Mock
-            const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
-            project.resultResolver.vsIdToRunId.set('test1', 'runId1');
-            const item = createMockTestItem('test1', '/workspace/proj/test.py');
-            const runMock = createMockTestRun();
-            const token = new CancellationTokenSource().token;
-            const profileMock = ({
-                kind: TestRunProfileKind.Coverage,
-                loadDetailedCoverage: undefined,
-            } as unknown) as TestRunProfile;
-            const request = { profile: profileMock } as TestRunRequest;
-            const deps = createMockDependencies();
-
-            // Run
-            await executeTestsForProjects([project], [item], runMock.object, request, token, deps);
-
-            // Assert - loadDetailedCoverage callback was configured
-            expect(profileMock.loadDetailedCoverage).to.not.be.undefined;
-        });
-
         test('should include debugging=true in run telemetry when run profile is Debug', async () => {
             // Mock
             const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
@@ -622,130 +592,6 @@ suite('Project Test Execution', () => {
             expect(runDoneCalls.length).to.equal(1);
             const telemetryProps = runDoneCalls[0].args[2];
             expect(telemetryProps.debugging).to.be.true;
-        });
-    });
-
-    // ===== setupCoverageForProjects Tests =====
-
-    suite('setupCoverageForProjects', () => {
-        test('should configure loadDetailedCoverage callback when profile kind is Coverage', () => {
-            // Mock
-            const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
-            const profileMock = ({
-                kind: TestRunProfileKind.Coverage,
-                loadDetailedCoverage: undefined,
-            } as unknown) as TestRunProfile;
-            const request = { profile: profileMock } as TestRunRequest;
-
-            // Run
-            setupCoverageForProjects(request, [project]);
-
-            // Assert
-            expect(profileMock.loadDetailedCoverage).to.be.a('function');
-        });
-
-        test('should leave loadDetailedCoverage undefined when profile kind is Run', () => {
-            // Mock
-            const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
-            const profileMock = ({
-                kind: TestRunProfileKind.Run,
-                loadDetailedCoverage: undefined,
-            } as unknown) as TestRunProfile;
-            const request = { profile: profileMock } as TestRunRequest;
-
-            // Run
-            setupCoverageForProjects(request, [project]);
-
-            // Assert
-            expect(profileMock.loadDetailedCoverage).to.be.undefined;
-        });
-
-        test('should return coverage data from detailedCoverageMap when loadDetailedCoverage is called', async () => {
-            // Mock
-            const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
-            const mockCoverageDetails = [{ line: 1, executed: true }];
-            // Use Uri.fsPath as the key to match the implementation's lookup
-            const fileUri = Uri.file('/workspace/proj/file.py');
-            project.resultResolver.detailedCoverageMap.set(fileUri.fsPath, mockCoverageDetails as any);
-            const profileMock = ({
-                kind: TestRunProfileKind.Coverage,
-                loadDetailedCoverage: undefined,
-            } as unknown) as TestRunProfile;
-            const request = { profile: profileMock } as TestRunRequest;
-
-            // Run - configure coverage
-            setupCoverageForProjects(request, [project]);
-
-            // Run - call the configured callback
-            const fileCoverage = { uri: fileUri };
-            const result = await profileMock.loadDetailedCoverage!(
-                {} as TestRun,
-                fileCoverage as any,
-                {} as CancellationToken,
-            );
-
-            // Assert
-            expect(result).to.deep.equal(mockCoverageDetails);
-        });
-
-        test('should return empty array when file has no coverage data in map', async () => {
-            // Mock
-            const project = createMockProjectAdapter({ projectPath: '/workspace/proj', projectName: 'proj' });
-            const profileMock = ({
-                kind: TestRunProfileKind.Coverage,
-                loadDetailedCoverage: undefined,
-            } as unknown) as TestRunProfile;
-            const request = { profile: profileMock } as TestRunRequest;
-
-            // Run - configure coverage
-            setupCoverageForProjects(request, [project]);
-
-            // Run - call callback for file not in map
-            const fileCoverage = { uri: Uri.file('/workspace/proj/uncovered_file.py') };
-            const result = await profileMock.loadDetailedCoverage!(
-                {} as TestRun,
-                fileCoverage as any,
-                {} as CancellationToken,
-            );
-
-            // Assert
-            expect(result).to.deep.equal([]);
-        });
-
-        test('should route to correct project when multiple projects have coverage data', async () => {
-            // Mock - two projects with different coverage data
-            const project1 = createMockProjectAdapter({ projectPath: '/workspace/proj1', projectName: 'proj1' });
-            const project2 = createMockProjectAdapter({ projectPath: '/workspace/proj2', projectName: 'proj2' });
-            const coverage1 = [{ line: 1, executed: true }];
-            const coverage2 = [{ line: 2, executed: false }];
-            const file1Uri = Uri.file('/workspace/proj1/file1.py');
-            const file2Uri = Uri.file('/workspace/proj2/file2.py');
-            project1.resultResolver.detailedCoverageMap.set(file1Uri.fsPath, coverage1 as any);
-            project2.resultResolver.detailedCoverageMap.set(file2Uri.fsPath, coverage2 as any);
-
-            const profileMock = ({
-                kind: TestRunProfileKind.Coverage,
-                loadDetailedCoverage: undefined,
-            } as unknown) as TestRunProfile;
-            const request = { profile: profileMock } as TestRunRequest;
-
-            // Run - configure coverage with both projects
-            setupCoverageForProjects(request, [project1, project2]);
-
-            // Assert - can get coverage from both projects through single callback
-            const result1 = await profileMock.loadDetailedCoverage!(
-                {} as TestRun,
-                { uri: file1Uri } as any,
-                {} as CancellationToken,
-            );
-            const result2 = await profileMock.loadDetailedCoverage!(
-                {} as TestRun,
-                { uri: file2Uri } as any,
-                {} as CancellationToken,
-            );
-
-            expect(result1).to.deep.equal(coverage1);
-            expect(result2).to.deep.equal(coverage2);
         });
     });
 });

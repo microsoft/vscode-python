@@ -4,7 +4,6 @@
 import {
     CancellationToken,
     Event,
-    FileCoverageDetail,
     OutputChannel,
     TestController,
     TestItem,
@@ -159,8 +158,6 @@ export interface ITestItemMappings {
 }
 
 export interface ITestResultResolver extends ITestItemMappings {
-    detailedCoverageMap: Map<string, FileCoverageDetail[]>;
-
     resolveDiscovery(payload: DiscoveredTestPayload, token?: CancellationToken): void;
     resolveExecution(payload: ExecutionTestPayload | CoveragePayload, runInstance: TestRun): void;
     _resolveDiscovery(payload: DiscoveredTestPayload, token?: CancellationToken): void;

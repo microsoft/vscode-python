@@ -148,7 +148,6 @@ suite('populateTestTree tests', () => {
             runIdToTestItem: new Map(),
             runIdToVSid: new Map(),
             vsIdToRunId: new Map(),
-            detailedCoverageMap: new Map(),
             resolveDiscovery: sandbox.stub(),
             resolveExecution: sandbox.stub(),
             _resolveDiscovery: sandbox.stub(),

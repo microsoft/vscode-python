@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import { CancellationToken, FileCoverageDetail, TestItem, TestRun, TestRunProfileKind, TestRunRequest } from 'vscode';
+import { CancellationToken, TestItem, TestRun, TestRunProfileKind, TestRunRequest } from 'vscode';
 import { traceError, traceInfo, traceVerbose, traceWarn } from '../../../logging';
 import { sendTelemetryEvent } from '../../../telemetry';
 import { EventName } from '../../../telemetry/constants';
@@ -47,11 +47,6 @@ export async function executeTestsForProjects(
 
     const isDebugMode = request.profile?.kind === TestRunProfileKind.Debug;
     traceInfo(`[test-by-project] Executing tests across ${testsByProject.size} project(s), debug=${isDebugMode}`);
-
-    // Setup coverage once for all projects (single callback that routes by file path)
-    if (request.profile?.kind === TestRunProfileKind.Coverage) {
-        setupCoverageForProjects(request, projects);
-    }
 
     // Execute tests for each project in parallel
     // For debug mode, multiple debug sessions will be launched in parallel
@@ -290,26 +285,4 @@ export function getTestCaseNodesRecursive(item: TestItem): TestItem[] {
         });
     }
     return results;
-}
-
-/** Sets up detailed coverage loading that routes to the correct project by file path. */
-export function setupCoverageForProjects(request: TestRunRequest, projects: ProjectAdapter[]): void {
-    if (request.profile?.kind === TestRunProfileKind.Coverage) {
-        // Create a single callback that routes to the correct project's coverage map by file path
-        request.profile.loadDetailedCoverage = (
-            _testRun: TestRun,
-            fileCoverage,
-            _token,
-        ): Thenable<FileCoverageDetail[]> => {
-            const filePath = fileCoverage.uri.fsPath;
-            // Find the project that has coverage data for this file
-            for (const project of projects) {
-                const details = project.resultResolver.detailedCoverageMap.get(filePath);
-                if (details) {
-                    return Promise.resolve(details);
-                }
-            }
-            return Promise.resolve([]);
-        };
-    }
 }

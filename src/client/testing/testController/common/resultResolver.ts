@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import { CancellationToken, TestController, TestItem, Uri, TestRun, FileCoverageDetail } from 'vscode';
+import { CancellationToken, TestController, TestItem, Uri, TestRun } from 'vscode';
 import { CoveragePayload, DiscoveredTestPayload, ExecutionTestPayload, ITestResultResolver } from './types';
 import { TestProvider } from '../../types';
 import { traceInfo } from '../../../logging';
@@ -24,8 +24,6 @@ export class PythonResultResolver implements ITestResultResolver {
     private static discoveryHandler: TestDiscoveryHandler = new TestDiscoveryHandler();
     private static executionHandler: TestExecutionHandler = new TestExecutionHandler();
     private static coverageHandler: TestCoverageHandler = new TestCoverageHandler();
-
-    public detailedCoverageMap = new Map<string, FileCoverageDetail[]>();
 
     public readonly discoveryTelemetry: DiscoveryTelemetryState;
 
@@ -119,10 +117,7 @@ export class PythonResultResolver implements ITestResultResolver {
         if ('coverage' in payload) {
             // coverage data is sent once per connection
             traceInfo('Coverage data received, processing...');
-            this.detailedCoverageMap = PythonResultResolver.coverageHandler.processCoverage(
-                payload as CoveragePayload,
-                runInstance,
-            );
+            PythonResultResolver.coverageHandler.processCoverage(payload as CoveragePayload, runInstance);
             traceInfo('Coverage data processing complete.');
         } else {
             PythonResultResolver.executionHandler.processExecution(
