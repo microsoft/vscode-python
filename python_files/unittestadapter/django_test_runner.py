@@ -4,6 +4,9 @@
 import os
 import pathlib
 import sys
+import tempfile
+from contextlib import contextmanager
+from functools import lru_cache, partial
 
 script_dir = pathlib.Path(__file__).parent.parent
 sys.path.append(os.fspath(script_dir))
@@ -19,7 +22,7 @@ from pvsc_utils import (  # noqa: E402
 )
 
 try:
-    from django.test.runner import DiscoverRunner
+    from django.test.runner import DiscoverRunner, ParallelTestSuite
 except ImportError:
     raise ImportError(  # noqa: B904
         "Django module not found. Please only use the environment variable MANAGE_PY_PATH if you want to use Django."
@@ -28,6 +31,8 @@ except ImportError:
 
 if TYPE_CHECKING:
     import unittest
+
+    import coverage
 
 
 class CustomDiscoveryTestRunner(DiscoverRunner):
@@ -73,8 +78,62 @@ class CustomDiscoveryTestRunner(DiscoverRunner):
             raise VSCodeUnittestError(error_msg)  # noqa: B904
 
 
+@lru_cache(maxsize=1)
+def _start_worker_coverage(data_file, source, branch):
+    """Collect once per worker, even when it runs several test classes."""
+    from multiprocessing.util import Finalize
+
+    import coverage
+
+    cov = coverage.Coverage(data_file=data_file, data_suffix=True, source=source, branch=branch)
+    cov.start()
+
+    def finish():
+        cov.stop()
+        cov.save()
+
+    # Forked workers can exit without running regular atexit handlers.
+    Finalize(None, finish, exitpriority=0)
+
+
+def _coverage_runner(runner, data_file, source, branch, **kwargs):
+    _start_worker_coverage(data_file, source, branch)
+    return runner(**kwargs)
+
+
+@contextmanager
+def _parallel_coverage(suite, cov: "coverage.Coverage"):
+    """Pass the parent's settings to Django workers and merge only this pool's files."""
+    runner = suite.runner_class
+    with tempfile.TemporaryDirectory() as directory:
+        filename = pathlib.Path(str(cov.get_option("run:data_file"))).name
+        source = cov.get_option("run:source")
+        suite.runner_class = partial(
+            _coverage_runner,
+            runner,
+            os.fspath(pathlib.Path(directory) / filename),
+            tuple(source) if isinstance(source, list) else (),
+            cov.get_option("run:branch"),
+        )
+        try:
+            yield
+        finally:
+            suite.runner_class = runner
+        cov.combine(data_paths=[directory])
+
+
 class CustomExecutionTestRunner(DiscoverRunner):
     """Custom test runner for Django to handle test EXECUTION and uses UnittestTestResult to send dynamic run results."""
+
+    def run_suite(self, suite, **kwargs):
+        if isinstance(suite, ParallelTestSuite) and os.environ.get("COVERAGE_ENABLED"):
+            import coverage
+
+            cov = coverage.Coverage.current()
+            if cov is not None:
+                with _parallel_coverage(suite, cov):
+                    return super().run_suite(suite, **kwargs)
+        return super().run_suite(suite, **kwargs)
 
     def get_test_runner_kwargs(self):
         """Override to provide custom test runner; resultclass."""
