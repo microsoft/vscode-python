@@ -6,6 +6,7 @@
 
 import os
 import pathlib
+import shutil
 import sys
 
 import coverage
@@ -104,3 +105,53 @@ def test_basic_django_coverage(manage_py_file):
     if coverage_version >= Version("7.7.0"):
         assert model_cov.get("executed_branches") == 1
         assert model_cov.get("total_branches") == 2
+
+
+@pytest.mark.timeout(30)
+def test_parallel_django_coverage(tmp_path):
+    """Include both Django subsuites in the coverage reported by the parent."""
+    project = shutil.copytree(TEST_DATA_PATH / "simple_django", tmp_path / "project")
+    # Django only uses a worker pool when there are at least two test classes.
+    module = project / "polls" / "test_parallel.py"
+    module.write_text(
+        """import unittest
+
+def choose(value):
+    if value:
+        return 1
+    return 0
+
+class Positive(unittest.TestCase):
+    def test_positive(self):
+        self.assertEqual(choose(True), 1)
+
+class Negative(unittest.TestCase):
+    def test_negative(self):
+        self.assertEqual(choose(False), 0)
+""",
+        encoding="utf-8",
+    )
+    actual = helpers.runner_with_cwd_env(
+        [
+            os.fspath(python_files_path / "unittestadapter" / "execution.py"),
+            "--udiscovery",
+            "--parallel=2",
+            "-p",
+            "*test*.py",
+            "polls.test_parallel.Positive.test_positive",
+            "polls.test_parallel.Negative.test_negative",
+        ],
+        project,
+        {
+            "MANAGE_PY_PATH": os.fspath(project / "manage.py"),
+            "_TEST_VAR_UNITTEST": "True",
+            "COVERAGE_ENABLED": os.fspath(project),
+        },
+    )
+
+    assert actual
+    assert [item["status"] for item in actual[:-1]] == ["success", "success"]
+    result = actual[-1]["result"][os.fspath(module)]
+    assert {5, 6} <= set(result["lines_covered"])
+    if Version(coverage.__version__) >= Version("7.7.0"):
+        assert result["executed_branches"] == result["total_branches"] == 2
