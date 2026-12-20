@@ -38,6 +38,10 @@ suite('Conda Utils test', () => {
 
         const actual = await pickPythonVersion();
         assert.equal(actual, '3.10');
+        assert.strictEqual(
+            showQuickPickWithBackStub.firstCall.args[1].title,
+            CreateEnv.Conda.selectPythonQuickPickTitle,
+        );
     });
 
     test('With cancellation', async () => {

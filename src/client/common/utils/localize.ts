@@ -476,6 +476,7 @@ export namespace CreateEnv {
 
     export const pickWorkspacePlaceholder = l10n.t('Select a workspace to create environment');
 
+    export const providersQuickPickTitle = l10n.t('Create Environment');
     export const providersQuickPickPlaceholder = l10n.t('Select an environment type');
 
     export namespace Venv {
@@ -512,6 +513,7 @@ export namespace CreateEnv {
         export const created = l10n.t('Environment created...');
         export const installingPackages = l10n.t('Installing packages...');
         export const errorCreatingEnvironment = l10n.t('Error while creating conda environment.');
+        export const selectPythonQuickPickTitle = l10n.t('Select Python Version');
         export const selectPythonQuickPickPlaceholder = l10n.t(
             'Select the version of Python to install in the environment',
         );

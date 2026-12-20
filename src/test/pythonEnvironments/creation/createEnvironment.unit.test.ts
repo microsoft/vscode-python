@@ -11,6 +11,7 @@ import { handleCreateEnvironmentCommand } from '../../../client/pythonEnvironmen
 import { IDisposableRegistry } from '../../../client/common/types';
 import { onCreateEnvironmentStarted } from '../../../client/pythonEnvironments/creation/createEnvApi';
 import { CreateEnvironmentProvider } from '../../../client/pythonEnvironments/creation/proposed.createEnvApis';
+import { CreateEnv } from '../../../client/common/utils/localize';
 
 chaiUse(chaiAsPromised.default);
 
@@ -161,6 +162,7 @@ suite('Create Environments Tests', () => {
         await handleCreateEnvironmentCommand([provider1.object, provider2.object]);
 
         assert.isTrue(showQuickPickStub.calledOnce);
+        assert.strictEqual(showQuickPickStub.firstCall.args[1].title, CreateEnv.providersQuickPickTitle);
         assert.isTrue(showQuickPickWithBackStub.notCalled);
         assert.isTrue(startedEventTriggered);
         assert.isTrue(exitedEventTriggered);
@@ -208,6 +210,7 @@ suite('Create Environments Tests', () => {
 
         assert.isTrue(showQuickPickStub.notCalled);
         assert.isTrue(showQuickPickWithBackStub.calledOnce);
+        assert.strictEqual(showQuickPickWithBackStub.firstCall.args[1].title, CreateEnv.providersQuickPickTitle);
         assert.isTrue(startedEventTriggered);
         assert.isTrue(exitedEventTriggered);
     });

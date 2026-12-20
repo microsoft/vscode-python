@@ -54,6 +54,7 @@ export async function pickPythonVersion(token?: CancellationToken): Promise<stri
     const selection = await showQuickPickWithBack(
         items,
         {
+            title: CreateEnv.Conda.selectPythonQuickPickTitle,
             placeHolder: CreateEnv.Conda.selectPythonQuickPickPlaceholder,
             matchOnDescription: true,
             ignoreFocusOut: true,
