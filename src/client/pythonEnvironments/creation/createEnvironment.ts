@@ -103,12 +103,14 @@ async function showCreateEnvironmentQuickPick(
 
     if (options?.showBackButton) {
         selectedItem = await showQuickPickWithBack(items, {
+            title: CreateEnv.providersQuickPickTitle,
             placeHolder: CreateEnv.providersQuickPickPlaceholder,
             matchOnDescription: true,
             ignoreFocusOut: true,
         });
     } else {
         selectedItem = await showQuickPick(items, {
+            title: CreateEnv.providersQuickPickTitle,
             placeHolder: CreateEnv.providersQuickPickPlaceholder,
             matchOnDescription: true,
             ignoreFocusOut: true,
