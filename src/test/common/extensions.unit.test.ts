@@ -35,6 +35,26 @@ suite('String Extensions', () => {
         expect(fileToTest.fileToCommandArgumentForPythonExt()).to.be.equal(`"${fileToTest}"`);
     });
 
+    test('Should quote file paths containing one of the square brackets: [ ', () => {
+        const fileToTest = 'user/code[1.py';
+        expect(fileToTest.fileToCommandArgumentForPythonExt()).to.be.equal(`"${fileToTest}"`);
+    });
+
+    test('Should quote file paths containing one of the square brackets: ] ', () => {
+        const fileToTest = 'user]/code1.py';
+        expect(fileToTest.fileToCommandArgumentForPythonExt()).to.be.equal(`"${fileToTest}"`);
+    });
+
+    test('Should quote file paths containing both square brackets: [] ', () => {
+        const fileToTest = '[WIP]/code1.py';
+        expect(fileToTest.fileToCommandArgumentForPythonExt()).to.be.equal(`"${fileToTest}"`);
+    });
+
+    test('Should quote file paths containing square brackets and spaces', () => {
+        const fileToTest = '/workspaces/repo/[WIP] folder/script.py';
+        expect(fileToTest.fileToCommandArgumentForPythonExt()).to.be.equal(`"${fileToTest}"`);
+    });
+
     test('Should quote command arguments containing ampersand', () => {
         const argTotest = 'one&twothree';
         expect(argTotest.toCommandArgumentForPythonExt()).to.be.equal(`"${argTotest}"`);

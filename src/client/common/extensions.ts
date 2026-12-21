@@ -34,7 +34,12 @@ String.prototype.toCommandArgumentForPythonExt = function (this: string): string
     if (!this) {
         return this;
     }
-    return (this.indexOf(' ') >= 0 || this.indexOf('&') >= 0 || this.indexOf('(') >= 0 || this.indexOf(')') >= 0) &&
+    return (this.indexOf(' ') >= 0 ||
+        this.indexOf('&') >= 0 ||
+        this.indexOf('(') >= 0 ||
+        this.indexOf(')') >= 0 ||
+        this.indexOf('[') >= 0 ||
+        this.indexOf(']') >= 0) &&
         !this.startsWith('"') &&
         !this.endsWith('"')
         ? `"${this}"`
