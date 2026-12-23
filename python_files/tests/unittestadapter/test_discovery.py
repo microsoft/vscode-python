@@ -73,9 +73,22 @@ TEST_DATA_PATH = pathlib.Path(__file__).parent / ".data"
 )
 def test_parse_unittest_args(args: List[str], expected: List[str]) -> None:
     """The parse_unittest_args function should return values for the start_dir, pattern, and top_level_dir arguments when passed as command-line options, and ignore unrecognized arguments."""
-    actual = parse_unittest_args(args)
+    actual = parse_unittest_args(args, allow_unknown=True)
 
-    assert actual == expected
+    assert actual == (*expected, False)
+
+
+def test_standard_unittest_options() -> None:
+    args = ["discover", "-vv", "-c", "-k", "sample", "--durations", "3", "--buffer"]
+    assert parse_unittest_args(args, allow_unknown=False) == (
+        ".",
+        "test*.py",
+        None,
+        2,
+        None,
+        None,
+        True,
+    )
 
 
 def test_simple_discovery() -> None:
@@ -304,6 +317,7 @@ def test_simple_django_collect():
         [
             discovery_script_path,
             "--udiscovery",
+            "--keepdb",
         ],
         data_path,
         {"MANAGE_PY_PATH": manage_py_path},

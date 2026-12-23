@@ -286,17 +286,19 @@ def build_test_tree(
 
 def parse_unittest_args(
     args: List[str],
-) -> Tuple[str, str, Union[str, None], int, Union[bool, None], Union[bool, None]]:
+    *,
+    allow_unknown: bool,
+) -> Tuple[str, str, Optional[str], int, Optional[bool], Optional[bool], bool]:
     """Parse command-line arguments that should be forwarded to unittest to perform discovery.
 
-    Valid unittest arguments are: -v, -s, -p, -t and their long-form counterparts,
-    however we only care about the last three.
+    Django validates its own additional arguments when running manage.py.
 
     The returned tuple contains the following items
     - start_directory: The directory where to start discovery, defaults to .
     - pattern: The pattern to match test files, defaults to test*.py
     - top_level_directory: The top-level directory of the project, defaults to None,
       and unittest will use start_directory behind the scenes.
+    - verbosity, failfast, locals, buffer: options for the test runner.
     """
     arg_parser = argparse.ArgumentParser()
     arg_parser.add_argument("--start-directory", "-s", default=".")
@@ -306,8 +308,16 @@ def parse_unittest_args(
     arg_parser.add_argument("--verbose", "-v", action="store_true", default=None)
     arg_parser.add_argument("-q", "--quiet", action="store_true", default=None)
     arg_parser.add_argument("--locals", action="store_true", default=None)
+    arg_parser.add_argument("-b", "--buffer", action="store_true")
 
-    parsed_args, _ = arg_parser.parse_known_args(args)
+    if allow_unknown:
+        parsed_args, _ = arg_parser.parse_known_args(args)
+    else:
+        # Keep accepting standard unittest options not handled by the adapter.
+        arg_parser.add_argument("-c", "--catch", action="store_true")
+        arg_parser.add_argument("-k", action="append")
+        arg_parser.add_argument("--durations", type=int)
+        parsed_args = arg_parser.parse_args(args[1:] if args[:1] == ["discover"] else args)
 
     verbosity: int = 1
     if parsed_args.quiet:
@@ -322,6 +332,7 @@ def parse_unittest_args(
         verbosity,
         parsed_args.failfast,
         parsed_args.locals,
+        parsed_args.buffer,
     )
 
 

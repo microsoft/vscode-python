@@ -195,6 +195,8 @@ def run_tests(
     failfast: Optional[bool],  # noqa: FBT001
     locals_: Optional[bool] = None,  # noqa: FBT001
     project_root_path: Optional[str] = None,
+    *,
+    buffer: bool = False,
 ) -> ExecutionPayloadDict:
     """Run unittests and return the execution payload.
 
@@ -206,6 +208,7 @@ def run_tests(
         verbosity: Verbosity level for test output
         failfast: Stop on first failure
         locals_: Show local variables in tracebacks
+        buffer: Buffer standard output and error during each test.
         project_root_path: Optional project root path for the cwd in the response payload
                           (used for project-based testing to root test tree at project)
     """
@@ -235,6 +238,7 @@ def run_tests(
         runner = unittest.TextTestRunner(
             resultclass=UnittestTestResult,
             tb_locals=locals_,
+            buffer=buffer,
             failfast=failfast,
             verbosity=verbosity,
         )
@@ -289,6 +293,7 @@ if __name__ == "__main__":
     # Get unittest test execution arguments.
     argv = sys.argv[1:]
     index = argv.index("--udiscovery")
+    manage_py_path = os.environ.get("MANAGE_PY_PATH")
 
     (
         start_dir,
@@ -297,7 +302,8 @@ if __name__ == "__main__":
         verbosity,
         failfast,
         locals_,
-    ) = parse_unittest_args(argv[index + 1 :])
+        buffer,
+    ) = parse_unittest_args(argv[index + 1 :], allow_unknown=bool(manage_py_path))
 
     run_test_ids_pipe = os.environ.get("RUN_TEST_IDS_PIPE")
     test_run_pipe = os.getenv("TEST_RUN_PIPE")
@@ -362,7 +368,7 @@ if __name__ == "__main__":
         cov.start()
 
     # If no error occurred, we will have test ids to run.
-    if manage_py_path := os.environ.get("MANAGE_PY_PATH"):
+    if manage_py_path:
         args = argv[index + 1 :] or []
         django_execution_runner(manage_py_path, test_ids, args)
     else:
@@ -385,6 +391,7 @@ if __name__ == "__main__":
             failfast,
             locals_,
             project_root_path=project_root_path,
+            buffer=buffer,
         )
 
     if is_coverage_run:
