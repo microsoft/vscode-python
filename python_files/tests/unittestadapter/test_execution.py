@@ -3,6 +3,7 @@
 
 import os
 import pathlib
+import subprocess
 import sys
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from unittest.mock import patch
@@ -21,7 +22,56 @@ from unittestadapter.execution import run_tests  # noqa: E402
 if TYPE_CHECKING:
     from unittestadapter.pvsc_utils import ExecutionPayloadDict
 
+
 TEST_DATA_PATH = pathlib.Path(__file__).parent / ".data"
+
+
+@pytest.mark.parametrize("script", ["discovery.py", "execution.py"])
+@pytest.mark.parametrize("extra", [[], ["-b"], ["--buffer"], ["-b", "--silly"]])
+def test_unittest_cli_args(tmp_path: pathlib.Path, script: str, extra: List[str]) -> None:
+    """Invalid options must not discover or run tests, and buffering must reach the runner."""
+    (tmp_path / "test_sample.py").write_text(
+        "import unittest\n"
+        "class Sample(unittest.TestCase):\n"
+        "    def test_ok(self):\n"
+        "        print('test output')\n",
+        encoding="utf-8",
+    )
+    ids = tmp_path / "ids"
+    ids.write_text("test_sample.Sample.test_ok", encoding="utf-8")
+    output = tmp_path / "results"
+    env = os.environ.copy()
+    env.pop("MANAGE_PY_PATH", None)
+    env.update(TEST_RUN_PIPE=str(output), RUN_TEST_IDS_PIPE=str(ids))
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(python_files_path / "unittestadapter" / script),
+            "--udiscovery",
+            "-v",
+            "-s",
+            ".",
+            "-p",
+            "test*.py",
+            *extra,
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if "--silly" in extra:
+        assert result.returncode == 2
+        assert "--silly" in result.stderr
+        assert not output.exists()
+        assert ids.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert b"test_ok" in output.read_bytes()
+        if script == "execution.py":
+            assert ("test output" in result.stdout) == (not extra)
 
 
 def test_no_ids_run() -> None:

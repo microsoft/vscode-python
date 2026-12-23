@@ -106,6 +106,7 @@ if __name__ == "__main__":
     # Get unittest discovery arguments.
     argv = sys.argv[1:]
     index = argv.index("--udiscovery")
+    manage_py_path = os.environ.get("MANAGE_PY_PATH")
 
     (
         start_dir,
@@ -114,7 +115,8 @@ if __name__ == "__main__":
         _verbosity,
         _failfast,
         _locals,
-    ) = parse_unittest_args(argv[index + 1 :])
+        _buffer,
+    ) = parse_unittest_args(argv[index + 1 :], allow_unknown=bool(manage_py_path))
 
     test_run_pipe = os.getenv("TEST_RUN_PIPE")
     if not test_run_pipe:
@@ -127,7 +129,7 @@ if __name__ == "__main__":
         print(error_msg, file=sys.stderr)
         raise VSCodeUnittestError(error_msg)
 
-    if manage_py_path := os.environ.get("MANAGE_PY_PATH"):
+    if manage_py_path:
         # Django configuration requires manage.py path to enable.
         print(
             f"MANAGE_PY_PATH is set, running Django discovery with path to manage.py as: ${manage_py_path}"
