@@ -6,11 +6,14 @@ import * as sinon from 'sinon';
 import * as vscode from 'vscode';
 import { TestController, Uri } from 'vscode';
 
+import { createDeferred } from '../../../client/common/utils/async';
 import { PYTEST_PROVIDER, UNITTEST_PROVIDER } from '../../../client/testing/common/constants';
 import * as envExtApiInternal from '../../../client/envExt/api.internal';
 import * as projectUtils from '../../../client/testing/testController/common/projectUtils';
 import { PythonTestController } from '../../../client/testing/testController/controller';
 import { TestProjectRegistry } from '../../../client/testing/testController/common/testProjectRegistry';
+import { DiscoveredTestPayload } from '../../../client/testing/testController/common/types';
+import { createMockTestItem } from './testMocks';
 
 function createStubTestController(): TestController {
     const disposable = { dispose: () => undefined };
@@ -369,6 +372,204 @@ suite('PythonTestController', () => {
             assert.strictEqual(projects.length, 1);
             assert.strictEqual(projects[0].projectUri.toString(), workspaceUri.toString());
         });
+    });
+
+    async function setupSubtestProject() {
+        const outer = { uri: Uri.file('/workspace'), name: 'workspace', index: 0 };
+        const workspace = { uri: Uri.file('/workspace/Project1'), name: 'Project1', index: 1 };
+        sandbox.stub(envExtApiInternal, 'useEnvExtension').returns(true);
+        sandbox.stub(envExtApiInternal, 'getEnvExtApi').resolves({
+            getPythonProjects: () => [workspace],
+            getPythonProject: () => workspace,
+            getEnvironment: sandbox.stub().resolves({ version: '3.12.0' }),
+        } as any);
+        const controller = createController({
+            unittestEnabled: true,
+            workspaceService: {
+                workspaceFolders: [outer, workspace],
+                getWorkspaceFolder: (uri: Uri) => (uri === outer.uri ? outer : workspace),
+            },
+        });
+
+        // Use mutable collections so a refresh actually detaches the old method from the tree.
+        function collection(parent?: vscode.TestItem) {
+            const items = new Map<string, vscode.TestItem>();
+            return Object.assign(items, {
+                delete: items.delete.bind(items),
+                add(item: vscode.TestItem) {
+                    Object.assign(item, { parent });
+                    items.set(item.id, item);
+                },
+            });
+        }
+        const roots = collection();
+        controller.testController.items = roots;
+        controller.testController.createTestItem = (id: string, label: string, uri: Uri) => {
+            const item = createMockTestItem(id, uri.fsPath);
+            return Object.assign(item, { label, children: collection(item) });
+        };
+
+        const runId = 'test.Tests.test';
+        const payload: DiscoveredTestPayload = {
+            cwd: workspace.uri.fsPath,
+            status: 'success',
+            tests: {
+                type_: 'folder',
+                name: workspace.name,
+                path: workspace.uri.fsPath,
+                id_: '.',
+                children: [
+                    {
+                        type_: 'test',
+                        name: 'test',
+                        path: '/workspace/Project1/test.py',
+                        id_: 'test.py::Tests::test',
+                        runID: runId,
+                        lineno: 1,
+                    },
+                ],
+            },
+        };
+        const runTests = sandbox.stub();
+        const discoverTests = sandbox.spy();
+        sandbox.stub(projectUtils, 'createTestAdapters').callsFake((_provider, resolver) => ({
+            discoveryAdapter: {
+                discoverTests: async () => {
+                    discoverTests();
+                    resolver.resolveDiscovery(payload);
+                },
+            },
+            executionAdapter: { runTests },
+        }));
+        const registry: TestProjectRegistry = controller.projectRegistry;
+        await registry.discoverAndRegisterProjects(outer.uri);
+        const [initial] = await registry.discoverAndRegisterProjects(workspace.uri);
+        initial.resultResolver.resolveDiscovery(payload);
+        const method = initial.resultResolver.runIdToTestItem.get(runId);
+        assert.ok(method?.parent);
+        const rootId = method.parent.id;
+
+        const refreshes: Promise<void>[] = [];
+        const passed: string[] = [];
+        controller.testController.createTestRun = () => ({
+            started: sandbox.spy(),
+            passed: (item: vscode.TestItem) => passed.push(item.id),
+            appendOutput: sandbox.spy(),
+            end: sandbox.spy(),
+        });
+
+        async function withRun(body: (report: (id: string) => void) => void | Promise<void>) {
+            const [project] = registry.getProjectsArray(workspace.uri);
+            assert.ok(project, 'Rediscovery must keep the active project registered');
+            const started = createDeferred<vscode.TestRun>();
+            const finish = createDeferred();
+            runTests.callsFake((_uri, _ids, _kind, run) => {
+                started.resolve(run);
+                return finish.promise;
+            });
+            const root = roots.get(rootId);
+            assert.ok(root);
+            const source = new vscode.CancellationTokenSource();
+            const execution: Promise<void> = controller.runTests({ include: [root] }, source.token);
+            try {
+                const run = await Promise.race([started.promise, execution]);
+                assert.ok(run, 'The project must start executing the selected tests');
+                assert.deepStrictEqual(runTests.lastCall.args[1], [runId]);
+                await body((id) => {
+                    const subtest = `${runId} ${id}`;
+                    const result = { [subtest]: { test: runId, subtest, outcome: 'subtest-success' } };
+                    project.resultResolver.resolveExecution(
+                        { cwd: workspace.uri.fsPath, status: 'success', error: '', result },
+                        run,
+                    );
+                });
+            } finally {
+                finish.resolve();
+                await execution;
+                source.dispose();
+            }
+        }
+
+        return {
+            withRun,
+            discoverTests,
+            method,
+            passed,
+            refresh(scope: 'workspace' | 'all' = 'workspace'): Promise<void> {
+                const uri = scope === 'all' ? undefined : workspace.uri;
+                const refresh: Promise<void> = controller.refreshTestData(uri, { forceRefresh: true });
+                refreshes.push(refresh);
+                return refresh;
+            },
+            waitForRefresh: () => Promise.all(refreshes),
+            cancelRefresh: () => controller.stopRefreshing(),
+            get currentMethod() {
+                const current = roots.get(rootId)?.children.get(method.id);
+                assert.ok(current, 'Expected the test method in the current project tree');
+                return current;
+            },
+            get subtests() {
+                return Array.from(this.currentMethod.children, ([id]) => id);
+            },
+        };
+    }
+
+    test('reports all unittest subtests when project rediscovery starts during a run (#26312)', async () => {
+        const project = await setupSubtestProject();
+        const ids = ['[0]', '[1]', '[2]'];
+        await project.withRun((report) => {
+            project.refresh();
+            project.refresh('all');
+            ids.forEach(report);
+            assert.strictEqual(project.currentMethod, project.method);
+        });
+        await project.waitForRefresh();
+        assert.deepStrictEqual(project.passed, ids);
+        // Each workspace refreshes once, even though the nested workspace was requested twice.
+        sinon.assert.calledTwice(project.discoverTests);
+        assert.notStrictEqual(project.currentMethod, project.method);
+        assert.deepStrictEqual(project.subtests, ids);
+    });
+
+    test('reruns a unittest method with subtests from the previous run', async () => {
+        const project = await setupSubtestProject();
+        await project.withRun((report) => {
+            report('[0]');
+            project.refresh();
+        });
+        await project.waitForRefresh();
+        assert.deepStrictEqual(project.subtests, ['[0]']);
+        await project.withRun((report) => report('[1]'));
+        assert.deepStrictEqual(project.subtests, ['[1]']);
+    });
+
+    test('waits for both overlapping unittest runs before refreshing the project', async () => {
+        const project = await setupSubtestProject();
+        await project.withRun(async (report) => {
+            await project.withRun((otherReport) => {
+                otherReport('[0]');
+                project.refresh();
+            });
+            sinon.assert.notCalled(project.discoverTests);
+            report('[1]');
+        });
+        await project.waitForRefresh();
+        sinon.assert.calledOnce(project.discoverTests);
+        assert.deepStrictEqual(project.subtests, ['[0]', '[1]']);
+    });
+
+    test('cancelling a pending refresh leaves the running unittest method attached', async () => {
+        const project = await setupSubtestProject();
+        await project.withRun(async (report) => {
+            report('[0]');
+            const refresh = project.refresh();
+            project.cancelRefresh();
+            await refresh;
+            report('[1]');
+        });
+        sinon.assert.notCalled(project.discoverTests);
+        assert.strictEqual(project.currentMethod, project.method);
+        assert.strictEqual(project.method.children.size, 2);
     });
 
     suite('environment change self-heal', () => {
