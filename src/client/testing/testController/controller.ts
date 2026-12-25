@@ -26,6 +26,8 @@ import { ICommandManager, IWorkspaceService } from '../../common/application/typ
 import * as constants from '../../common/constants';
 import { IPythonExecutionFactory } from '../../common/process/types';
 import { IConfigurationService, IDisposableRegistry, Resource } from '../../common/types';
+import { isParentPath } from '../../common/platform/fs-paths';
+import { createDeferred, Deferred } from '../../common/utils/async';
 import { DelayedTrigger, IDelayedTrigger } from '../../common/utils/delayTrigger';
 import { noop } from '../../common/utils/misc';
 import { StopWatch } from '../../common/utils/stopWatch';
@@ -57,6 +59,12 @@ import { DidChangeEnvironmentEventArgs, DidChangePythonProjectsEventArgs, Python
 // briefly after the last change avoids re-discovering the workspace once per project.
 const ENV_CHANGE_REDISCOVERY_DELAY_MS = 1000;
 
+interface PendingProjectRefresh {
+    done: Deferred<void>;
+    removed: Set<PythonProject>;
+    previous: Set<ProjectAdapter>;
+}
+
 @injectable()
 export class PythonTestController implements ITestController, IExtensionSingleActivationService {
     public readonly supportedWorkspaceTypes = { untrustedWorkspace: false, virtualWorkspace: false };
@@ -84,6 +92,11 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
 
     // Workspaces awaiting an environment-driven re-discovery, coalesced by `envChangeRediscoverTrigger`.
     private readonly pendingEnvChangeWorkspaces = new Map<string, WorkspaceFolder>();
+
+    // Each run has its own array, even when two simultaneous runs share the same adapters.
+    private readonly activeProjectRuns = new Set<ProjectAdapter[]>();
+
+    private readonly pendingProjectRefreshes = new Map<Uri, PendingProjectRefresh>();
 
     private refreshCancellation: CancellationTokenSource;
 
@@ -407,25 +420,10 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
         for (const workspace of affectedWorkspaces) {
             traceInfo(`[test-by-project] Re-discovering projects for workspace: ${workspace.uri.fsPath}`);
 
-            // Get the current projects before clearing to know what to clean up
-            const existingProjects = this.projectRegistry.getProjectsArray(workspace.uri);
-
-            // Remove ALL test items for the affected workspace's projects
-            // This ensures no stale items remain from deleted/changed projects
-            this.removeWorkspaceProjectTestItems(workspace.uri, existingProjects);
-
-            // Also explicitly remove test items for removed projects (in case they weren't tracked)
-            for (const project of removed) {
-                const projectWorkspace = findWorkspace(project);
-                if (projectWorkspace?.uri.toString() === workspace.uri.toString()) {
-                    this.removeProjectTestItems(project);
-                }
-            }
-
-            // Re-discover all projects and tests for the workspace in a single pass.
-            // discoverAllProjectsInWorkspace is responsible for clearing/re-registering
-            // projects and performing test discovery for the workspace.
-            await this.discoverAllProjectsInWorkspace(workspace.uri);
+            const removedHere = removed.filter(
+                (project) => findWorkspace(project)?.uri.toString() === workspace.uri.toString(),
+            );
+            await this.discoverAllProjectsInWorkspace(workspace.uri, removedHere);
         }
     }
 
@@ -549,6 +547,11 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
                 // This is a special case where we want everything to be re-discovered.
                 traceVerbose('Testing: Clearing all discovered tests');
                 this.testController.items.forEach((item) => {
+                    // Project discovery clears its own tree once active runs have finished.
+                    const workspace = item.uri && this.workspaceService.getWorkspaceFolder(item.uri);
+                    if (workspace && this.projectRegistry.hasProjects(workspace.uri)) {
+                        return;
+                    }
                     const ids: string[] = [];
                     item.children.forEach((child) => ids.push(child.id));
                     ids.forEach((id) => item.children.delete(id));
@@ -567,6 +570,8 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
     }
 
     public stopRefreshing(): void {
+        this.pendingProjectRefreshes.forEach(({ done }) => done.resolve());
+        this.pendingProjectRefreshes.clear();
         this.refreshCancellation.cancel();
         this.refreshCancellation.dispose();
         this.refreshCancellation = new CancellationTokenSource();
@@ -639,12 +644,38 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
         }
     }
 
-    /**
-     * Discovers tests for all projects within a workspace (project-based mode).
-     * Re-discovers projects from the Python Environments API before running test discovery.
-     * This ensures the test tree stays in sync with project changes.
-     */
-    private async discoverAllProjectsInWorkspace(workspaceUri: Uri): Promise<void> {
+    private discoverAllProjectsInWorkspace(workspaceUri: Uri, removed: PythonProject[] = []): Promise<void> {
+        const pending = this.pendingProjectRefreshes.get(workspaceUri) ?? {
+            done: createDeferred(),
+            removed: new Set<PythonProject>(),
+            previous: new Set<ProjectAdapter>(),
+        };
+        removed.forEach((project) => pending.removed.add(project));
+        this.tryRefreshProjects(workspaceUri, pending);
+        return pending.done.promise;
+    }
+
+    private tryRefreshProjects(workspaceUri: Uri, pending: PendingProjectRefresh): void {
+        // Nested workspace folders can share the same test tree. Keep it until all result pipes have drained.
+        const active = [...this.activeProjectRuns]
+            .flat()
+            .filter(
+                ({ projectUri }) =>
+                    isParentPath(projectUri.fsPath, workspaceUri.fsPath) ||
+                    isParentPath(workspaceUri.fsPath, projectUri.fsPath),
+            );
+        if (active.length) {
+            active.forEach((project) => pending.previous.add(project));
+            this.pendingProjectRefreshes.set(workspaceUri, pending);
+            return;
+        }
+
+        this.pendingProjectRefreshes.delete(workspaceUri);
+        pending.done.resolve(this.refreshProjects(workspaceUri, pending));
+    }
+
+    private async refreshProjects(workspaceUri: Uri, pending: PendingProjectRefresh): Promise<void> {
+        pending.removed.forEach((project) => this.removeProjectTestItems(project));
         // Defensive check: ensure testing is enabled (should be checked by caller, but be safe)
         const settings = this.configSettings.getSettings(workspaceUri);
         if (!settings.testing.pytestEnabled && !settings.testing.unittestEnabled) {
@@ -681,12 +712,36 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
             // Run discovery for all projects in parallel
             await Promise.all(projects.map((project) => this.discoverTestsForProject(project, projectsCompleted)));
 
+            for (const previous of pending.previous) {
+                const replacement = this.projectRegistry
+                    .getWorkspaceProjects(workspaceUri)
+                    ?.get(getProjectId(previous.projectUri));
+                if (replacement?.testProvider === UNITTEST_PROVIDER) {
+                    this.restoreSubtests(previous, replacement);
+                }
+            }
+
             traceInfo(
                 `[test-by-project] Discovery complete: ${projectsCompleted.size}/${projects.length} projects completed`,
             );
         } catch (error) {
             traceError(`[test-by-project] Discovery failed for workspace ${workspaceUri.fsPath}:`, error);
         }
+    }
+
+    // Discovery only reports the method. Keep the subtests from the run that delayed this refresh.
+    private restoreSubtests(previous: ProjectAdapter, replacement: ProjectAdapter): void {
+        previous.resultResolver.runIdToTestItem.forEach((method, runId) => {
+            if (method.children.size === 0) {
+                return;
+            }
+            const current = replacement.resultResolver.runIdToTestItem.get(runId);
+            if (current?.id === method.id && current.children.size === 0) {
+                method.children.forEach((child) =>
+                    current.children.add(this.testController.createTestItem(child.id, child.label, child.uri)),
+                );
+            }
+        });
     }
 
     /**
@@ -873,9 +928,16 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
 
         try {
             await Promise.all(
-                workspaces.map((workspace) =>
-                    this.runTestsForWorkspace(workspace, request, runInstance, token, unconfiguredWorkspaces),
-                ),
+                workspaces.map((workspace) => {
+                    const run = this.runTestsForWorkspace(
+                        workspace,
+                        request,
+                        runInstance,
+                        token,
+                        unconfiguredWorkspaces,
+                    );
+                    return this.trackProjectRun(workspace.uri, run);
+                }),
             );
         } finally {
             traceVerbose('Finished running tests, ending runInstance.');
@@ -886,6 +948,21 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
                 this.runWithoutConfigurationEvent.fire(unconfiguredWorkspaces);
             }
         }
+    }
+
+    private trackProjectRun(workspaceUri: Uri, run: Promise<void>): Promise<void> {
+        const projects = this.projectRegistry
+            .getProjectsArray(workspaceUri)
+            .filter((project) => project.testProvider === UNITTEST_PROVIDER);
+        if (!projects.length) {
+            return run;
+        }
+
+        this.activeProjectRuns.add(projects);
+        return run.finally(() => {
+            this.activeProjectRuns.delete(projects);
+            this.pendingProjectRefreshes.forEach((pending, uri) => this.tryRefreshProjects(uri, pending));
+        });
     }
 
     /**
