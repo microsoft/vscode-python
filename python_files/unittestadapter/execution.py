@@ -29,6 +29,7 @@ from unittestadapter.pvsc_utils import (  # noqa: E402
     FileCoverageInfo,
     TestExecutionStatus,
     VSCodeUnittestError,
+    is_non_package_dir,
     parse_unittest_args,
     send_post_request,
 )
@@ -220,8 +221,9 @@ def run_tests(
     payload: ExecutionPayloadDict = {"cwd": cwd, "status": status, "result": None}
 
     try:
-        # If it's a file, split path and file name.
-        start_dir = cwd
+        # Discover plain test directories from the same import root as discovery.
+        if not project_root_path or not is_non_package_dir(start_dir):
+            start_dir = cwd
         if cwd.endswith(".py"):
             start_dir = os.path.dirname(cwd)  # noqa: PTH120
             pattern = os.path.basename(cwd)  # noqa: PTH119

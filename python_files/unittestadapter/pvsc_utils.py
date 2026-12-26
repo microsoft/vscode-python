@@ -284,6 +284,12 @@ def build_test_tree(
     return root, error
 
 
+def is_non_package_dir(start_dir: str) -> bool:
+    """A plain directory must be its own unittest import root."""
+    path = pathlib.Path(start_dir)
+    return path.is_dir() and not (path / "__init__.py").is_file()
+
+
 def parse_unittest_args(
     args: List[str],
 ) -> Tuple[str, str, Union[str, None], int, Union[bool, None], Union[bool, None]]:

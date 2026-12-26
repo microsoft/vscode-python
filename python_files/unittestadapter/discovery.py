@@ -18,6 +18,7 @@ from unittestadapter.pvsc_utils import (  # noqa: E402
     DiscoveryPayloadDict,
     VSCodeUnittestError,
     build_test_tree,
+    is_non_package_dir,
     parse_unittest_args,
     send_post_request,
 )
@@ -141,10 +142,10 @@ if __name__ == "__main__":
             print(error_msg, file=sys.stderr)
             raise VSCodeUnittestError(error_msg)  # noqa: B904
     else:
-        # Check for PROJECT_ROOT_PATH environment variable (project-based testing).
-        # When set, this overrides top_level_dir to root the test tree at the project directory.
+        # Keep project-qualified IDs for packages. Plain directories need unittest's
+        # default import root, even when the payload cwd is the project root.
         project_root_path = os.environ.get("PROJECT_ROOT_PATH")
-        if project_root_path:
+        if project_root_path and not is_non_package_dir(start_dir):
             top_level_dir = project_root_path
 
         # Perform regular unittest test discovery.
