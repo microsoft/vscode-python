@@ -272,3 +272,28 @@ def test_symlink_run():
                 # Print the actual_item in JSON format if an assertion fails
                 print(json.dumps(actual_item, indent=4))
                 pytest.fail(str(e))
+
+
+def test_xfail_outcomes():
+    """Expected failures succeed without hiding strict XPASS or unexpected exceptions."""
+    expected = {
+        "test_expected_failure": "expected-failure",
+        "test_explicit_xfail": "expected-failure",
+        "test_not_run": "skipped",
+        "test_ordinary_skip": "skipped",
+        "test_strict_xpass": "failure",
+        "test_non_strict_xpass": "success",
+        "test_wrong_exception": "failure",
+    }
+    results = runner(["xfail_tests.py"])
+    assert results
+    assert len(results) == len(expected)
+    outcomes = {
+        test_id: result["outcome"]
+        for payload in results
+        for test_id, result in payload["result"].items()
+    }
+    assert outcomes == {
+        get_absolute_test_id(f"xfail_tests.py::{name}", TEST_DATA_PATH / "xfail_tests.py"): outcome
+        for name, outcome in expected.items()
+    }

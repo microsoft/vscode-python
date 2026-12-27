@@ -273,7 +273,7 @@ class TestOutcome(Dict):
     """
 
     test: str
-    outcome: Literal["success", "failure", "skipped", "error"]
+    outcome: Literal["success", "failure", "skipped", "error", "expected-failure"]
     message: str | None
     traceback: str | None
     subtest: str | None
@@ -321,7 +321,11 @@ def pytest_report_teststatus(report, config):  # noqa: ARG001
         traceback = None
         message = None
         report_value = "skipped"
-        if report.passed:
+        # Pytest reports expected failures as skips, even with an empty reason.
+        # Keep setup skips such as xfail(run=False) distinct from tests that ran.
+        if report.when == "call" and report.skipped and hasattr(report, "wasxfail"):
+            report_value = "expected-failure"
+        elif report.passed:
             report_value = "success"
         elif report.failed:
             report_value = "failure"
