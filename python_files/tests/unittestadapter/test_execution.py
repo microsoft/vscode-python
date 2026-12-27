@@ -4,6 +4,7 @@
 import os
 import pathlib
 import sys
+import unittest
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from unittest.mock import patch
 
@@ -16,7 +17,7 @@ sys.path.insert(0, os.fspath(python_files_path))
 sys.path.insert(0, os.fspath(python_files_path / "lib" / "python"))
 
 from tests.pytestadapter import helpers  # noqa: E402
-from unittestadapter.execution import run_tests  # noqa: E402
+from unittestadapter.execution import filter_tests, run_tests  # noqa: E402
 
 if TYPE_CHECKING:
     from unittestadapter.pvsc_utils import ExecutionPayloadDict
@@ -44,6 +45,32 @@ def test_no_ids_run() -> None:
 def mock_send_run_data():
     with patch("unittestadapter.execution.send_run_data") as mock:
         yield mock
+
+
+@pytest.mark.parametrize("methods", [["test_first"], ["test_first", "test_second"]])
+def test_load_tests_custom_suite(methods, monkeypatch, mock_send_run_data):
+    """Filtering must preserve the custom suite's setup and the requested selection."""
+    monkeypatch.setenv("TEST_RUN_PIPE", "fake")
+    ids = [f"custom_suite.Example.{method}" for method in methods]
+    payload = run_tests(os.fspath(TEST_DATA_PATH), ids, "custom_suite.py", None, 1, None)
+    assert payload["status"] == "success"
+    assert payload["result"] is not None
+    assert list(payload["result"]) == ids
+    assert mock_send_run_data.call_count == len(ids)
+    for result in payload["result"].values():
+        assert result["outcome"] == "success"
+
+
+def test_filter_does_not_run_unselected_suites():
+    class UnselectedSuite(unittest.TestSuite):
+        pass
+
+    suite = UnselectedSuite([unittest.FunctionTestCase(lambda: None)])
+    filtered = filter_tests(unittest.TestSuite([suite]), [])
+    with patch.object(UnselectedSuite, "run") as run:
+        filtered.run(unittest.TestResult())
+        run.assert_not_called()
+    assert suite.countTestCases() == 1
 
 
 def test_single_ids_run(mock_send_run_data):

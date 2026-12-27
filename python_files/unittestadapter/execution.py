@@ -2,6 +2,7 @@
 # Licensed under the MIT License.
 
 import atexit
+import copy
 import enum
 import os
 import pathlib
@@ -154,14 +155,27 @@ class UnittestTestResult(unittest.TextTestResult):
 
 def filter_tests(suite: unittest.TestSuite, test_ids: List[str]) -> unittest.TestSuite:
     """Filter the tests in the suite to only run the ones with the given ids."""
-    filtered_suite = unittest.TestSuite()
+    selected = []
     for test in suite:
         if isinstance(test, unittest.TestCase):
             if test.id() in test_ids:
-                filtered_suite.addTest(test)
+                selected.append(test)
         else:
-            filtered_suite.addTest(filter_tests(test, test_ids))
-    return filtered_suite
+            child = filter_tests(test, test_ids)
+            if child.countTestCases():
+                selected.append(child)
+
+    # load_tests can return a suite with its own run() and constructor state.
+    # Reinitialize just the standard suite on a copy, leaving discovery intact.
+    if (
+        selected
+        and type(suite) is not unittest.TestSuite
+        and type(suite).__iter__ is unittest.TestSuite.__iter__
+    ):
+        filtered = copy.copy(suite)
+        unittest.TestSuite.__init__(filtered, selected)
+        return filtered
+    return unittest.TestSuite(selected)
 
 
 def get_all_test_ids(suite: unittest.TestSuite) -> List[str]:
