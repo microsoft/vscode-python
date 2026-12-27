@@ -226,6 +226,38 @@ suite('Unit Tests - ConfigurationService', () => {
                 await testConfigService.target.selectTestRunner(placeHolder);
                 appShell.verifyAll();
             });
+            test('Select Test runner items do not contain unclickable URLs', async () => {
+                let shownItems: { detail?: string }[] = [];
+                appShell
+                    .setup((s) => s.showQuickPick(typeMoq.It.isAny(), typeMoq.It.isAny()))
+                    .callback((items) => {
+                        shownItems = items;
+                    })
+                    .verifiable(typeMoq.Times.once());
+
+                await testConfigService.target.selectTestRunner('Some message');
+
+                appShell.verifyAll();
+                expect(shownItems).to.be.lengthOf(2);
+                for (const item of shownItems) {
+                    expect(item.detail || '').to.not.match(/https?:\/\//);
+                }
+            });
+            test('Default placeholder is a simple message', async () => {
+                let placeHolder: string | undefined;
+                appShell
+                    .setup((s) => s.showQuickPick(typeMoq.It.isAny(), typeMoq.It.isAny()))
+                    .callback((_items, options) => {
+                        placeHolder = options.placeHolder;
+                    })
+                    .returns(() => Promise.resolve(undefined));
+                testConfigService.callBase = true;
+
+                // Nothing is selected, so the prompt rejects after showing the quick pick.
+                await testConfigService.target.promptToEnableAndConfigureTestFramework(workspaceUri).catch(() => 0);
+
+                expect(placeHolder).to.equal('Select a test framework');
+            });
             test('Ensure selected item is returned', async () => {
                 const placeHolder = 'Some message';
                 const indexes = [Product.unittest, Product.pytest];
