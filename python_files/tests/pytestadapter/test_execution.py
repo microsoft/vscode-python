@@ -277,8 +277,8 @@ def test_symlink_run():
 def test_xfail_outcomes():
     """Expected failures succeed without hiding strict XPASS or unexpected exceptions."""
     expected = {
-        "test_expected_failure": "success",
-        "test_explicit_xfail": "success",
+        "test_expected_failure": "expected-failure",
+        "test_explicit_xfail": "expected-failure",
         "test_not_run": "skipped",
         "test_ordinary_skip": "skipped",
         "test_strict_xpass": "failure",
