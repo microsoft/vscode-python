@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import sys
+import sysconfig
 import unittest
 from typing import Dict, List, Literal, Optional, Tuple, TypedDict, Union
 
@@ -18,6 +19,28 @@ sys.path.append(os.fspath(script_dir))
 sys.path.append(os.fspath(script_dir / "lib" / "python"))
 
 from typing_extensions import NotRequired  # noqa: E402
+
+
+def add_start_dir_parent_to_sys_path(parent_dir: str) -> None:
+    """Add parent_dir to sys.path after the standard library but before site-packages.
+
+    Inserting at the front would let local modules (e.g. logging.py) shadow the
+    standard library, while appending would let installed copies of the project
+    take precedence over the workspace code.
+    """
+    stdlib_dirs = set()
+    for key in ("stdlib", "platstdlib"):
+        path = sysconfig.get_paths().get(key)
+        if path:
+            stdlib_dirs.add(os.path.normcase(os.path.realpath(path)))
+            stdlib_dirs.add(os.path.normcase(os.path.realpath(pathlib.Path(path) / "lib-dynload")))
+
+    insert_at = 0
+    for index, entry in enumerate(sys.path):
+        if entry and os.path.normcase(os.path.realpath(entry)) in stdlib_dirs:
+            insert_at = index + 1
+    sys.path.insert(insert_at, parent_dir)
+
 
 # Types
 
