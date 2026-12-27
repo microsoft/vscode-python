@@ -46,14 +46,11 @@ export class UnitTestConfigurationService implements ITestConfigurationService {
                 label: 'unittest',
                 product: Product.unittest,
                 description: 'Standard Python test framework',
-                detail: 'https://docs.python.org/3/library/unittest.html',
             },
             {
                 label: 'pytest',
                 product: Product.pytest,
                 description: 'pytest framework',
-
-                detail: 'http://docs.pytest.org/',
             },
         ];
         const options = {
@@ -90,7 +87,7 @@ export class UnitTestConfigurationService implements ITestConfigurationService {
 
     private async _promptToEnableAndConfigureTestFramework(
         wkspace: Uri,
-        messageToDisplay = 'Select a test framework/tool to enable',
+        messageToDisplay = 'Select a test framework',
         enableOnly = false,
         trigger: 'ui' | 'commandpalette' = 'ui',
     ): Promise<void> {
