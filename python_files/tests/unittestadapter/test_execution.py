@@ -4,7 +4,7 @@
 import os
 import pathlib
 import sys
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List
 from unittest.mock import patch
 
 import pytest
@@ -67,7 +67,7 @@ def test_single_ids_run(mock_send_run_data):
     test_actual = args[0]  # first argument is the result
 
     assert test_actual
-    actual_result: Optional[Dict[str, Dict[str, Optional[str]]]] = actual["result"]
+    actual_result = actual["result"]
     if actual_result is None:
         raise AssertionError("actual_result is None")
     else:
@@ -111,8 +111,13 @@ def test_subtest_run(mock_send_run_data) -> None:  # noqa: ARG001
     assert actual["result"] is not None
     result = actual["result"]
     assert len(result) == 6
-    for id_ in subtests_ids:
+    for i, id_ in enumerate(subtests_ids):
         assert id_ in result
+        if i % 2:
+            # Point to assertEqual in test_even, not its definition or unittest internals.
+            assert result[id_].get("failure_line") == 18
+        else:
+            assert "failure_line" not in result[id_]
 
 
 @pytest.mark.parametrize(
