@@ -4,7 +4,7 @@
 import os
 import pathlib
 import sys
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from unittest.mock import patch
 
 import pytest
@@ -19,7 +19,7 @@ from tests.pytestadapter import helpers  # noqa: E402
 from unittestadapter.execution import run_tests  # noqa: E402
 
 if TYPE_CHECKING:
-    from unittestadapter.pvsc_utils import ExecutionPayloadDict
+    from unittestadapter.pvsc_utils import ExecutionPayloadDict, ExecutionResult
 
 TEST_DATA_PATH = pathlib.Path(__file__).parent / ".data"
 
@@ -67,7 +67,7 @@ def test_single_ids_run(mock_send_run_data):
     test_actual = args[0]  # first argument is the result
 
     assert test_actual
-    actual_result = actual["result"]
+    actual_result: Optional[Dict[str, ExecutionResult]] = actual["result"]
     if actual_result is None:
         raise AssertionError("actual_result is None")
     else:
