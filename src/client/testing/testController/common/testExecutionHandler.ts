@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import { TestController, TestRun, TestMessage, Location } from 'vscode';
+import { TestController, TestRun, TestMessage, Location, Position } from 'vscode';
 import { ExecutionTestPayload } from './types';
 import { TestItemIndex } from './testItemIndex';
 import { splitLines } from '../../../common/stringUtils';
@@ -182,8 +182,10 @@ export class TestExecutionHandler {
                 parentTestItem.children.add(subTestItem);
                 runInstance.started(subTestItem);
                 const message = new TestMessage(text);
-                if (parentTestItem.uri && parentTestItem.range) {
-                    message.location = new Location(parentTestItem.uri, parentTestItem.range);
+                const location =
+                    testItem.failure_line > 0 ? new Position(testItem.failure_line - 1, 0) : parentTestItem.range;
+                if (parentTestItem.uri && location) {
+                    message.location = new Location(parentTestItem.uri, location);
                 }
                 runInstance.failed(subTestItem, message);
             } else {

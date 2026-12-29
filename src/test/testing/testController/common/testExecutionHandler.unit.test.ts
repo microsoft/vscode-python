@@ -414,6 +414,7 @@ suite('TestExecutionHandler', () => {
                         outcome: 'subtest-failure',
                         message: 'Subtest failed',
                         traceback: 'traceback',
+                        failure_line: 18,
                         subtest: 'subtest1',
                     },
                 },
@@ -433,12 +434,22 @@ suite('TestExecutionHandler', () => {
                 .setup((t) => t.createTestItem(typemoq.It.isAny(), typemoq.It.isAny(), typemoq.It.isAny()))
                 .returns(() => mockSubtestItem);
 
+            let capturedMessage: TestMessage | undefined;
+            runInstanceMock
+                .setup((r) => r.failed(mockSubtestItem, typemoq.It.isAny()))
+                .callback((_, message: TestMessage) => {
+                    capturedMessage = message;
+                });
+
             executionHandler.processExecution(
                 payload,
                 runInstanceMock.object,
                 testItemIndexMock.object,
                 testControllerMock.object,
             );
+
+            assert.strictEqual(capturedMessage?.location?.uri.fsPath, mockParentItem.uri!.fsPath);
+            assert.strictEqual(capturedMessage?.location?.range.start.line, 17);
 
             // Verify stats were set correctly
             testItemIndexMock.verify(
@@ -492,6 +503,13 @@ suite('TestExecutionHandler', () => {
                 .setup((x) => x.getTestItem('parentTest', testControllerMock.object))
                 .returns(() => mockParentItem);
 
+            let capturedMessage: TestMessage | undefined;
+            runInstanceMock
+                .setup((r) => r.failed(mockSubtest1, typemoq.It.isAny()))
+                .callback((_, message: TestMessage) => {
+                    capturedMessage = message;
+                });
+
             // First subtest: no existing stats
             testItemIndexMock.setup((x) => x.getSubtestStats('parentTest')).returns(() => undefined);
             testItemIndexMock
@@ -513,6 +531,8 @@ suite('TestExecutionHandler', () => {
                 testItemIndexMock.object,
                 testControllerMock.object,
             );
+
+            assert.deepStrictEqual(capturedMessage?.location?.range, mockParentItem.range);
 
             // Second subtest: should have existing stats from first
             testItemIndexMock.reset();

@@ -66,10 +66,19 @@ class DiscoveryPayloadDict(TypedDict):
     error: NotRequired[List[str]]
 
 
+class ExecutionResult(TypedDict):
+    test: str
+    outcome: str
+    message: str
+    traceback: Optional[str]
+    subtest: Optional[str]
+    failure_line: NotRequired[int]
+
+
 class ExecutionPayloadDict(TypedDict):
     cwd: str
     status: TestExecutionStatus
-    result: Optional[Dict[str, Dict[str, Optional[str]]]]
+    result: Optional[Dict[str, ExecutionResult]]
     not_found: NotRequired[List[str]]
     error: NotRequired[str]
 

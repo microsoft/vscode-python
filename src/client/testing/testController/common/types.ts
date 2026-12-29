@@ -251,6 +251,7 @@ export type ExecutionTestPayload = {
             message?: string;
             traceback?: string;
             subtest?: string;
+            failure_line?: number;
         };
     };
     notFound?: string[];

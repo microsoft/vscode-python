@@ -26,6 +26,7 @@ from django_handler import django_execution_runner  # noqa: E402
 from unittestadapter.pvsc_utils import (  # noqa: E402
     CoveragePayloadDict,
     ExecutionPayloadDict,
+    ExecutionResult,
     FileCoverageInfo,
     TestExecutionStatus,
     VSCodeUnittestError,
@@ -54,7 +55,7 @@ class TestOutcomeEnum(str, enum.Enum):
 
 class UnittestTestResult(unittest.TextTestResult):
     def __init__(self, *args, **kwargs):
-        self.formatted: Dict[str, Dict[str, Union[str, None]]] = {}
+        self.formatted: Dict[str, ExecutionResult] = {}
         super().__init__(*args, **kwargs)
 
     def startTest(self, test: unittest.TestCase):  # noqa: N802
@@ -131,13 +132,22 @@ class UnittestTestResult(unittest.TextTestResult):
             formatted = formatted[1:]
         test_id = subtest.id() if subtest else test.id()
 
-        result = {
+        result: ExecutionResult = {
             "test": test.id(),
             "outcome": outcome,
             "message": message,
             "traceback": tb,
             "subtest": subtest.id() if subtest else None,
         }
+        if subtest is not None and error is not None and error[2] is not None:
+            # Only use a line in the parent test, never one in an assertion helper.
+            for frame, lineno in traceback.walk_tb(error[2]):
+                if (
+                    frame.f_globals.get("__name__") == type(test).__module__
+                    and frame.f_code.co_name == test._testMethodName  # noqa: SLF001
+                ):
+                    result["failure_line"] = lineno
+                    break
         self.formatted[test_id] = result
         test_run_pipe = os.getenv("TEST_RUN_PIPE")
         if not test_run_pipe:
