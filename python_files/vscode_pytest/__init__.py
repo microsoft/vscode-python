@@ -172,6 +172,19 @@ def pytest_load_initial_conftests(early_config, parser, args):  # noqa: ARG001
                 SYMLINK_PATH = rootdir
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: pytest.Config) -> None:
+    """Collect only the selected IDs after pytest has parsed plugin arguments."""
+    count = int(os.environ.get("VSCODE_PYTEST_TEST_ID_COUNT", "0"))
+    if count and not IS_DISCOVERY:
+        # The runner appends the selected IDs to the configured arguments.
+        # xdist workers also receive those arguments and perform their own collection.
+        selected = list(config.invocation_params.args[-count:])
+        if config.args != selected:
+            config.args = selected
+            config.option.file_or_dir = selected
+
+
 def pytest_internalerror(excrepr, excinfo):  # noqa: ARG001
     """A pytest hook that is called when an internal error occurs.
 

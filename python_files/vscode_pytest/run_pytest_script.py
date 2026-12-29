@@ -59,6 +59,9 @@ if __name__ == "__main__":
             print("Error[vscode-pytest]: unable to read testIds from temp file" + str(e))
             run_pytest(args)
         else:
+            # Keep the IDs at the end so the plugin can distinguish them from
+            # configured paths after pytest parses custom options.
+            os.environ["VSCODE_PYTEST_TEST_ID_COUNT"] = str(len(ids))
             arg_array = ["-p", "vscode_pytest", *args, *ids]
             print("Running pytest with args: " + str(arg_array))
             pytest.main(arg_array)
