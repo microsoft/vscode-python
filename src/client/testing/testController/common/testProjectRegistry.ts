@@ -15,6 +15,7 @@ import { getEnvExtApi, useEnvExtension } from '../../../envExt/api.internal';
 import { ProjectAdapter } from './projectAdapter';
 import { getProjectId, createProjectDisplayName, createTestAdapters } from './projectUtils';
 import { PythonResultResolver } from './resultResolver';
+import { TestCoverageSession } from './testCoverageSession';
 
 /**
  * Registry for Python test projects within workspaces.
@@ -50,6 +51,7 @@ export class TestProjectRegistry {
         private readonly configSettings: IConfigurationService,
         private readonly interpreterService: IInterpreterService,
         private readonly envVarsService: IEnvironmentVariablesProvider,
+        private readonly coverageSession = new TestCoverageSession(),
     ) {}
 
     /**
@@ -221,6 +223,7 @@ export class TestProjectRegistry {
             resultResolver,
             this.configSettings,
             this.envVarsService,
+            this.coverageSession,
         );
 
         return {
@@ -251,6 +254,7 @@ export class TestProjectRegistry {
             resultResolver,
             this.configSettings,
             this.envVarsService,
+            this.coverageSession,
         );
 
         const interpreter = await this.interpreterService.getActiveInterpreter(workspaceUri);

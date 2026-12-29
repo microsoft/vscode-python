@@ -6,6 +6,7 @@ import { IConfigurationService } from '../../../common/types';
 import { IEnvironmentVariablesProvider } from '../../../common/variables/types';
 import { UNITTEST_PROVIDER } from '../../common/constants';
 import { TestProvider } from '../../types';
+import { TestCoverageSession } from './testCoverageSession';
 import { ITestDiscoveryAdapter, ITestExecutionAdapter, ITestResultResolver } from './types';
 import { UnittestTestDiscoveryAdapter } from '../unittest/testDiscoveryAdapter';
 import { UnittestTestExecutionAdapter } from '../unittest/testExecutionAdapter';
@@ -69,6 +70,7 @@ export function createProjectDisplayName(projectName: string, pythonVersion: str
  * @param resultResolver The result resolver to use for test results
  * @param configSettings The configuration service
  * @param envVarsService The environment variables provider
+ * @param coverageSession The controller's coverage data for this window
  * @returns An object containing the discovery and execution adapters
  */
 export function createTestAdapters(
@@ -76,16 +78,27 @@ export function createTestAdapters(
     resultResolver: ITestResultResolver,
     configSettings: IConfigurationService,
     envVarsService: IEnvironmentVariablesProvider,
+    coverageSession: TestCoverageSession,
 ): { discoveryAdapter: ITestDiscoveryAdapter; executionAdapter: ITestExecutionAdapter } {
     if (testProvider === UNITTEST_PROVIDER) {
         return {
             discoveryAdapter: new UnittestTestDiscoveryAdapter(configSettings, resultResolver, envVarsService),
-            executionAdapter: new UnittestTestExecutionAdapter(configSettings, resultResolver, envVarsService),
+            executionAdapter: new UnittestTestExecutionAdapter(
+                configSettings,
+                resultResolver,
+                envVarsService,
+                coverageSession,
+            ),
         };
     }
 
     return {
         discoveryAdapter: new PytestTestDiscoveryAdapter(configSettings, resultResolver, envVarsService),
-        executionAdapter: new PytestTestExecutionAdapter(configSettings, resultResolver, envVarsService),
+        executionAdapter: new PytestTestExecutionAdapter(
+            configSettings,
+            resultResolver,
+            envVarsService,
+            coverageSession,
+        ),
     };
 }

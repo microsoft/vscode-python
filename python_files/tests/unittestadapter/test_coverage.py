@@ -104,3 +104,56 @@ def test_basic_django_coverage(manage_py_file):
     if coverage_version >= Version("7.7.0"):
         assert model_cov.get("executed_branches") == 1
         assert model_cov.get("total_branches") == 2
+
+
+@pytest.mark.parametrize("accumulate", [False, True])
+def test_coverage_across_runs(tmp_path, accumulate):
+    """Collect opposite branches in separate runs, removing the first test in between."""
+    (tmp_path / "example.py").write_text(
+        "def choose(value):\n    if value:\n        return 1\n    return 2\n", encoding="utf-8"
+    )
+    for name, value in [("left", True), ("right", False)]:
+        (tmp_path / f"test_{name}.py").write_text(
+            "import unittest\nfrom example import choose\n"
+            f"class Cases(unittest.TestCase):\n    def test_choice(self):\n        choose({value})\n",
+            encoding="utf-8",
+        )
+    script = python_files_path / "unittestadapter" / "execution.py"
+    env = {
+        "COVERAGE_ENABLED": str(tmp_path),
+        "COVERAGE_FILE": str(tmp_path / "run-data"),
+        "_TEST_VAR_UNITTEST": "True",
+    }
+    if accumulate:
+        env["VSCODE_COVERAGE_APPEND"] = "1"
+
+    def run_test(name):
+        result = helpers.runner_with_cwd_env(
+            [
+                str(script),
+                "--udiscovery",
+                "-s",
+                ".",
+                "-p",
+                "*test*.py",
+                f"test_{name}.Cases.test_choice",
+            ],
+            tmp_path,
+            env,
+        )
+        assert result
+        assert result[-1]["coverage"]
+        return result[-1]["result"]
+
+    source = str(tmp_path / "example.py")
+    first = run_test("left")
+    assert set(first[source]["lines_covered"]) == {1, 2, 3}
+    (tmp_path / "test_left.py").unlink()
+
+    second = run_test("right")
+    assert str(tmp_path / "test_left.py") not in second
+    assert set(second[source]["lines_covered"]) == ({1, 2, 3, 4} if accumulate else {1, 2, 4})
+    assert set(second[source]["lines_missed"]) == (set() if accumulate else {3})
+    if Version(coverage.__version__) >= Version("7.7.0"):
+        assert second[source]["executed_branches"] == (2 if accumulate else 1)
+        assert second[source]["total_branches"] == 2

@@ -22,12 +22,14 @@ import { IEnvironmentVariablesProvider } from '../../../common/variables/types';
 import { PythonEnvironment } from '../../../pythonEnvironments/info';
 import { getEnvironment, runInBackground, useEnvExtension } from '../../../envExt/api.internal';
 import { ProjectAdapter } from '../common/projectAdapter';
+import { TestCoverageSession } from '../common/testCoverageSession';
 
 export class PytestTestExecutionAdapter implements ITestExecutionAdapter {
     constructor(
         public configSettings: IConfigurationService,
         private readonly resultResolver?: ITestResultResolver,
         private readonly envVarsService?: IEnvironmentVariablesProvider,
+        private readonly coverageSession = new TestCoverageSession(),
     ) {}
 
     async runTests(
@@ -113,10 +115,6 @@ export class PytestTestExecutionAdapter implements ITestExecutionAdapter {
             traceInfo(`[test-by-project] Setting PROJECT_ROOT_PATH=${project.projectUri.fsPath} for pytest execution`);
         }
 
-        if (profileKind && profileKind === TestRunProfileKind.Coverage) {
-            mutableEnv.COVERAGE_ENABLED = 'True';
-        }
-
         const debugBool = profileKind && profileKind === TestRunProfileKind.Debug;
 
         // Create the Python environment in which to execute the command.
@@ -134,6 +132,22 @@ export class PytestTestExecutionAdapter implements ITestExecutionAdapter {
         try {
             // Remove positional test folders and files, we will add as needed per node
             let testArgs = removePositionalFoldersAndFiles(pytestArgs);
+
+            if (profileKind === TestRunProfileKind.Coverage) {
+                mutableEnv.COVERAGE_ENABLED = 'True';
+                if (settings.testing.accumulateCoverage) {
+                    mutableEnv.COVERAGE_FILE = this.coverageSession.getDataFile(
+                        uri,
+                        PYTEST_PROVIDER,
+                        settings.testing,
+                        execInfo,
+                        project,
+                    );
+                    if (!testArgs.includes('--cov-append')) {
+                        testArgs.push('--cov-append');
+                    }
+                }
+            }
 
             // if user has provided `--rootdir` then use that, otherwise add `cwd`
             // root dir is required so pytest can find the relative paths and for symlinks

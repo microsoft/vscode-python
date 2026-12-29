@@ -10,6 +10,7 @@ export interface ITestingSettings {
     readonly unittestEnabled: boolean;
     unittestArgs: string[];
     cwd?: string;
+    readonly accumulateCoverage: boolean;
     readonly autoTestDiscoverOnSaveEnabled: boolean;
     readonly autoTestDiscoverOnSavePattern: string;
 }

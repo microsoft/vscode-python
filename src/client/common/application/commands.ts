@@ -20,6 +20,7 @@ interface ICommandNameWithoutArgumentTypeMapping {
     [Commands.InstallPythonOnLinux]: [];
     [Commands.InstallPython]: [];
     [Commands.ClearWorkspaceInterpreter]: [];
+    [Commands.Tests_ResetCoverage]: [];
     [Commands.Set_Interpreter]: [];
     [Commands.Set_ShebangInterpreter]: [];
     ['workbench.action.showCommands']: [];

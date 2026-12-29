@@ -16,7 +16,7 @@ import {
 } from '../common/types';
 import { traceError, traceInfo, traceLog, traceVerbose } from '../../../logging';
 import { fixLogLinesNoTrailing } from '../common/utils';
-import { EnvironmentVariables, IEnvironmentVariablesProvider } from '../../../common/variables/types';
+import { IEnvironmentVariablesProvider } from '../../../common/variables/types';
 import {
     ExecutionFactoryCreateWithEnvironmentOptions,
     ExecutionResult,
@@ -29,6 +29,7 @@ import * as utils from '../common/utils';
 import { getEnvironment, runInBackground, useEnvExtension } from '../../../envExt/api.internal';
 import { PythonEnvironment } from '../../../pythonEnvironments/info';
 import { ProjectAdapter } from '../common/projectAdapter';
+import { TestCoverageSession } from '../common/testCoverageSession';
 
 /**
  * Wrapper Class for unittest test execution. This is where we call `runTestCommand`?
@@ -39,6 +40,7 @@ export class UnittestTestExecutionAdapter implements ITestExecutionAdapter {
         public configSettings: IConfigurationService,
         private readonly resultResolver?: ITestResultResolver,
         private readonly envVarsService?: IEnvironmentVariablesProvider,
+        private readonly coverageSession = new TestCoverageSession(),
     ) {}
 
     public async runTests(
@@ -110,10 +112,7 @@ export class UnittestTestExecutionAdapter implements ITestExecutionAdapter {
         const cwd = settings.testing.cwd && settings.testing.cwd.length > 0 ? settings.testing.cwd : uri.fsPath;
 
         const command = buildExecutionCommand(unittestArgs);
-        let mutableEnv: EnvironmentVariables | undefined = await this.envVarsService?.getEnvironmentVariables(uri);
-        if (mutableEnv === undefined) {
-            mutableEnv = {} as EnvironmentVariables;
-        }
+        const mutableEnv = { ...(await this.envVarsService?.getEnvironmentVariables(uri)) };
         const pythonPathParts: string[] = mutableEnv.PYTHONPATH?.split(path.delimiter) ?? [];
         const pythonPathCommand = [cwd, ...pythonPathParts].join(path.delimiter);
         mutableEnv.PYTHONPATH = pythonPathCommand;
@@ -125,10 +124,6 @@ export class UnittestTestExecutionAdapter implements ITestExecutionAdapter {
             traceInfo(
                 `[test-by-project] Setting PROJECT_ROOT_PATH=${project.projectUri.fsPath} for unittest execution`,
             );
-        }
-
-        if (profileKind && profileKind === TestRunProfileKind.Coverage) {
-            mutableEnv.COVERAGE_ENABLED = cwd;
         }
 
         const options: TestCommandOptions = {
@@ -150,12 +145,6 @@ export class UnittestTestExecutionAdapter implements ITestExecutionAdapter {
             )}`,
         );
 
-        const spawnOptions: SpawnOptions = {
-            token: options.token,
-            cwd: options.cwd,
-            throwOnStdErr: true,
-            env: mutableEnv,
-        };
         // Create the Python environment in which to execute the command.
         const creationOptions: ExecutionFactoryCreateWithEnvironmentOptions = {
             allowEnvironmentFetchExceptions: false,
@@ -165,6 +154,26 @@ export class UnittestTestExecutionAdapter implements ITestExecutionAdapter {
 
         const execInfo = await execService?.getExecutablePath();
         traceVerbose(`Executable path for unittest execution: ${execInfo}.`);
+
+        if (profileKind === TestRunProfileKind.Coverage) {
+            mutableEnv.COVERAGE_ENABLED = cwd;
+            if (settings.testing.accumulateCoverage) {
+                mutableEnv.COVERAGE_FILE = this.coverageSession.getDataFile(
+                    uri,
+                    UNITTEST_PROVIDER,
+                    settings.testing,
+                    execInfo,
+                    project,
+                );
+                mutableEnv.VSCODE_COVERAGE_APPEND = '1';
+            }
+        }
+        const spawnOptions: SpawnOptions = {
+            token: options.token,
+            cwd: options.cwd,
+            throwOnStdErr: true,
+            env: mutableEnv,
+        };
 
         const args = [options.command.script].concat(options.command.args);
 

@@ -359,6 +359,8 @@ if __name__ == "__main__":
         cov = coverage.Coverage(
             branch=include_branches, source=source_ar
         )  # is at least 1 of these required??
+        if os.environ.get("VSCODE_COVERAGE_APPEND") == "1":
+            cov.load()
         cov.start()
 
     # If no error occurred, we will have test ids to run.
@@ -395,10 +397,19 @@ if __name__ == "__main__":
         cov.stop()
         cov.save()
         cov.load()
+        try:
+            from coverage.exceptions import NoSource
+        except ImportError:
+            from coverage.misc import NoSource
+
         file_set: Set[str] = cov.get_data().measured_files()
         file_coverage_map: Dict[str, FileCoverageInfo] = {}
         for file in file_set:
-            analysis = cov.analysis2(file)
+            try:
+                analysis = cov.analysis2(file)
+            except NoSource:
+                # A file from an earlier run may have been renamed or deleted.
+                continue
             taken_file_branches = 0
             total_file_branches = -1
 
