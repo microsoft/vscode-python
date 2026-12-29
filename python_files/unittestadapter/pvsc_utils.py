@@ -39,7 +39,8 @@ def add_start_dir_parent_to_sys_path(parent_dir: str) -> None:
     for index, entry in enumerate(sys.path):
         if entry and os.path.normcase(os.path.realpath(entry)) in stdlib_dirs:
             insert_at = index + 1
-    sys.path.insert(insert_at, parent_dir)
+    # unittest prepends the absolute top-level dir unless that exact string is already present.
+    sys.path.insert(insert_at, os.path.abspath(parent_dir))  # noqa: PTH100
 
 
 # Types
