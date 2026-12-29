@@ -401,6 +401,106 @@ def test_project_root_path_with_different_cwd_and_start_dir() -> None:
     )
 
 
+def test_discovery_start_dir_parent_does_not_shadow_stdlib(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module in the parent of a forward-slash start_dir must not shadow the stdlib.
+
+    Regression test for https://github.com/microsoft/vscode-python/issues/24578.
+    """
+    pkg = tmp_path / "pkg"
+    tests_dir = pkg / "tests"
+    tests_dir.mkdir(parents=True)
+    # Shadows a stdlib module that is not yet imported by the test process.
+    (pkg / "__init__.py").write_text("")
+    (tests_dir / "__init__.py").write_text("")
+    (pkg / "colorsys.py").write_text("# local module shadowing the stdlib\n")
+    (tests_dir / "test_shadow.py").write_text(
+        "import unittest\n"
+        "from colorsys import rgb_to_hsv\n"
+        "\n"
+        "\n"
+        "class TestShadow(unittest.TestCase):\n"
+        "    def test_stdlib(self):\n"
+        "        self.assertTrue(callable(rgb_to_hsv))\n"
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.delitem(sys.modules, "colorsys", raising=False)
+
+    actual = discover_tests("pkg/tests", "test*.py", str(tmp_path))
+
+    assert actual["status"] == "success", (
+        f"Status is not 'success', error is: {actual.get('error')}"
+    )
+
+
+def test_discovery_relative_top_level_dir_does_not_shadow_stdlib(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relative top_level_dir equal to the start_dir parent must not let unittest prepend it."""
+    pkg = tmp_path / "pkg"
+    suite_dir = pkg / "case_suite"
+    suite_dir.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (suite_dir / "__init__.py").write_text("")
+    (pkg / "colorsys.py").write_text("# local module shadowing the stdlib\n")
+    (suite_dir / "test_shadow.py").write_text(
+        "import unittest\n"
+        "from colorsys import rgb_to_hsv\n"
+        "\n"
+        "\n"
+        "class TestShadow(unittest.TestCase):\n"
+        "    def test_stdlib(self):\n"
+        "        self.assertTrue(callable(rgb_to_hsv))\n"
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.delitem(sys.modules, "colorsys", raising=False)
+
+    actual = discover_tests("pkg/case_suite", "test*.py", "pkg")
+
+    assert actual["status"] == "success", (
+        f"Status is not 'success', error is: {actual.get('error')}"
+    )
+
+
+def test_discovery_start_dir_parent_precedes_installed_packages(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Workspace code in the parent of start_dir must win over an installed copy."""
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    (installed / "shadowed_mod.py").write_text("VALUE = 'installed'\n")
+
+    src = tmp_path / "src"
+    tests_dir = src / "case_tests"
+    tests_dir.mkdir(parents=True)
+    (src / "shadowed_mod.py").write_text("VALUE = 'workspace'\n")
+    (tests_dir / "test_value.py").write_text(
+        "import unittest\n"
+        "import shadowed_mod\n"
+        "\n"
+        "\n"
+        "class TestValue(unittest.TestCase):\n"
+        "    def test_value(self):\n"
+        "        self.assertEqual(shadowed_mod.VALUE, 'workspace')\n"
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [*sys.path, str(installed)])
+    monkeypatch.delitem(sys.modules, "shadowed_mod", raising=False)
+
+    actual = discover_tests("src/case_tests", "test*.py", None)
+    try:
+        assert actual["status"] == "success", f"error is: {actual.get('error')}"
+        assert sys.modules["shadowed_mod"].VALUE == "workspace"
+    finally:
+        sys.modules.pop("shadowed_mod", None)
+
+
 @pytest.mark.skipif(
     sys.platform == "win32",
     reason="Symlinks require elevated privileges on Windows",

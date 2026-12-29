@@ -29,6 +29,7 @@ from unittestadapter.pvsc_utils import (  # noqa: E402
     FileCoverageInfo,
     TestExecutionStatus,
     VSCodeUnittestError,
+    add_start_dir_parent_to_sys_path,
     parse_unittest_args,
     send_post_request,
 )
@@ -212,7 +213,7 @@ def run_tests(
     cwd = os.path.abspath(project_root_path or start_dir)  # noqa: PTH100
     if "/" in start_dir:  #  is a subdir
         parent_dir = os.path.dirname(start_dir)  # noqa: PTH120
-        sys.path.insert(0, parent_dir)
+        add_start_dir_parent_to_sys_path(parent_dir)
     else:
         sys.path.insert(0, cwd)
     status = TestExecutionStatus.error
