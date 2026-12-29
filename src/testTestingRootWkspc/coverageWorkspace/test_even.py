@@ -9,3 +9,7 @@ class TestNumbers(unittest.TestCase):
     def test_odd(self):
         n = number_type(1)
         assert n == "odd"
+
+    def test_even(self):
+        n = number_type(2)
+        assert n == "even"

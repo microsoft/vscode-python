@@ -330,6 +330,7 @@ export class PythonSettings implements IPythonSettings {
                     pytestEnabled: false,
                     unittestEnabled: false,
                     pytestPath: 'pytest',
+                    accumulateCoverage: false,
                     autoTestDiscoverOnSaveEnabled: true,
                     autoTestDiscoverOnSavePattern: '**/*.py',
                 } as ITestingSettings;
@@ -347,6 +348,7 @@ export class PythonSettings implements IPythonSettings {
                   pytestPath: 'pytest',
                   unittestArgs: [],
                   unittestEnabled: false,
+                  accumulateCoverage: false,
                   autoTestDiscoverOnSaveEnabled: true,
                   autoTestDiscoverOnSavePattern: '**/*.py',
               };

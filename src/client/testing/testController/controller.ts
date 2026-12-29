@@ -47,6 +47,7 @@ import { onDidSaveTextDocument } from '../../common/vscodeApis/workspaceApis';
 import { IEnvironmentVariablesProvider } from '../../common/variables/types';
 import { ProjectAdapter } from './common/projectAdapter';
 import { TestProjectRegistry } from './common/testProjectRegistry';
+import { TestCoverageSession } from './common/testCoverageSession';
 import { createTestAdapters, getProjectId } from './common/projectUtils';
 import { executeTestsForProjects } from './common/projectTestExecution';
 import { useEnvExtension, getEnvExtApi } from '../../envExt/api.internal';
@@ -66,6 +67,8 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
 
     // Registry for multi-project testing (one registry instance manages all projects across workspaces)
     private readonly projectRegistry: TestProjectRegistry;
+
+    private readonly coverageSession = new TestCoverageSession();
 
     private readonly triggerTypes: DiscoveryTriggerKind[] = [];
 
@@ -118,7 +121,7 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
         this.refreshCancellation = new CancellationTokenSource();
 
         this.testController = tests.createTestController('python-tests', 'Python Tests');
-        this.disposables.push(this.testController);
+        this.disposables.push(this.testController, this.coverageSession);
 
         // Initialize project registry for multi-project testing support
         this.projectRegistry = new TestProjectRegistry(
@@ -126,6 +129,7 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
             this.configSettings,
             this.interpreterService,
             this.envVarsService,
+            this.coverageSession,
         );
 
         const delayTrigger = new DelayedTrigger(
@@ -526,6 +530,7 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
             resultResolver,
             this.configSettings,
             this.envVarsService,
+            this.coverageSession,
         );
 
         const workspaceTestAdapter = new WorkspaceTestAdapter(
@@ -564,6 +569,10 @@ export class PythonTestController implements ITestController, IExtensionSingleAc
 
         this.refreshData.trigger(uri, false);
         return Promise.resolve();
+    }
+
+    public resetTestCoverage(workspace: Uri): void {
+        this.coverageSession.reset(workspace);
     }
 
     public stopRefreshing(): void {

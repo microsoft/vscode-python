@@ -43,6 +43,7 @@ export type TestRefreshOptions = {
 export const ITestController = Symbol('ITestController');
 export interface ITestController {
     refreshTestData(resource?: Uri, options?: TestRefreshOptions): Promise<void>;
+    resetTestCoverage(workspace: Uri): void;
     stopRefreshing(): void;
     onRefreshingCompleted: Event<void>;
     onRefreshingStarted: Event<void>;

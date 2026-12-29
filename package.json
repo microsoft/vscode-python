@@ -280,6 +280,11 @@
             },
             {
                 "category": "Python",
+                "command": "python.resetTestCoverage",
+                "title": "%python.command.python.testing.resetTestCoverage.title%"
+            },
+            {
+                "category": "Python",
                 "command": "python.analysis.restartLanguageServer",
                 "title": "%python.command.python.analysis.restartLanguageServer.title%"
             },
@@ -664,6 +669,12 @@
                 "python.REPL.provideVariables": {
                     "default": true,
                     "description": "%python.REPL.provideVariables.description%",
+                    "scope": "resource",
+                    "type": "boolean"
+                },
+                "python.testing.accumulateCoverage": {
+                    "default": false,
+                    "description": "%python.testing.accumulateCoverage.description%",
                     "scope": "resource",
                     "type": "boolean"
                 },
@@ -1275,6 +1286,12 @@
                     "command": "python.configureTests",
                     "title": "%python.command.python.configureTests.title%",
                     "when": "!virtualWorkspace && shellExecutionSupported"
+                },
+                {
+                    "category": "Python",
+                    "command": "python.resetTestCoverage",
+                    "title": "%python.command.python.testing.resetTestCoverage.title%",
+                    "when": "!virtualWorkspace && shellExecutionSupported && (config.python.testing.accumulateCoverage || workspaceFolderCount > 1)"
                 },
                 {
                     "category": "Python",

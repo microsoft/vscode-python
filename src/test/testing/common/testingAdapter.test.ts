@@ -8,20 +8,25 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as sinon from 'sinon';
+import * as tmp from 'tmp';
 import { PytestTestDiscoveryAdapter } from '../../../client/testing/testController/pytest/pytestDiscoveryAdapter';
 import {
     ITestController,
     ITestResultResolver,
+    CoveragePayload,
     ExecutionTestPayload,
+    FileCoverageMetrics,
 } from '../../../client/testing/testController/common/types';
 import { IPythonExecutionFactory } from '../../../client/common/process/types';
 import { IConfigurationService } from '../../../client/common/types';
 import { IServiceContainer } from '../../../client/ioc/types';
-import { EXTENSION_ROOT_DIR_FOR_TESTS, initialize } from '../../initialize';
+import { EXTENSION_ROOT_DIR_FOR_TESTS, initialize, TEST_TIMEOUT } from '../../initialize';
 import { traceError, traceLog } from '../../../client/logging';
 import { PytestTestExecutionAdapter } from '../../../client/testing/testController/pytest/pytestExecutionAdapter';
 import { UnittestTestDiscoveryAdapter } from '../../../client/testing/testController/unittest/testDiscoveryAdapter';
 import { UnittestTestExecutionAdapter } from '../../../client/testing/testController/unittest/testExecutionAdapter';
+import { createTestAdapters } from '../../../client/testing/testController/common/projectUtils';
+import { TestCoverageSession } from '../../../client/testing/testController/common/testCoverageSession';
 import { PythonResultResolver } from '../../../client/testing/testController/common/resultResolver';
 import { expandCompactDiscoveryPayload } from '../../../client/testing/testController/common/testDiscoveryHandler';
 import { TestProvider } from '../../../client/testing/types';
@@ -694,104 +699,99 @@ suite('End to End Tests: test adapters', () => {
             });
     });
 
-    test('Unittest execution with coverage, small workspace', async () => {
-        // result resolver and saved data for assertions
-        resultResolver = new PythonResultResolver(testController, unittestProvider, workspaceUri);
-        resultResolver._resolveCoverage = (payload, _token?) => {
-            assert.strictEqual(payload.cwd, rootPathCoverageWorkspace, 'Expected cwd to be the workspace folder');
-            assert.ok(payload.result, 'Expected results to be present');
-            const simpleFileCov = payload.result[`${rootPathCoverageWorkspace}/even.py`];
-            assert.ok(simpleFileCov, 'Expected test_simple.py coverage to be present');
-            // since only one test was run, the other test in the same file will have missed coverage lines
-            assert.strictEqual(simpleFileCov.lines_covered.length, 3, 'Expected 1 line to be covered in even.py');
-            assert.strictEqual(simpleFileCov.lines_missed.length, 1, 'Expected 3 lines to be missed in even.py');
-            assert.strictEqual(simpleFileCov.executed_branches, 1, 'Expected 1 branch to be executed in even.py');
-            assert.strictEqual(simpleFileCov.total_branches, 2, 'Expected 2 branches in even.py');
-        };
+    for (const provider of [unittestProvider, pytestProvider]) {
+        test(`${provider} accumulates coverage across selected tests only when enabled`, async () => {
+            const uri = Uri.file(rootPathCoverageWorkspace);
+            const session = new TestCoverageSession();
+            const pythonSettings = configService.getSettings(uri);
+            const settings = {
+                ...pythonSettings.testing,
+                pytestArgs: [],
+                unittestArgs: ['-s', '.', '-p', '*test*.py'],
+                accumulateCoverage: false,
+            };
+            const config = typeMoq.Mock.ofType<IConfigurationService>();
+            config
+                .setup((c) => c.getSettings(typeMoq.It.isAny()))
+                .returns(() => ({ ...pythonSettings, testing: settings }));
+            const environment = await envVarsService.getEnvironmentVariables(uri);
+            const userFile = tmp.fileSync({ discardDescriptor: true });
+            const testEnv = Object.assign({}, environment, { COVERAGE_FILE: userFile.name });
+            sinon.stub(envVarsService, 'getEnvironmentVariables').resolves(testEnv);
+            const testRun = typeMoq.Mock.ofType<TestRun>();
+            testRun.setup((t) => t.token).returns(() => ({ onCancellationRequested: () => undefined } as any));
+            let output = '';
+            testRun
+                .setup((t) => t.appendOutput(typeMoq.It.isAny()))
+                .callback((text: string) => {
+                    output += text;
+                });
 
-        // set workspace to test workspace folder
-        workspaceUri = Uri.parse(rootPathCoverageWorkspace);
-        configService.getSettings(workspaceUri).testing.unittestArgs = ['-s', '.', '-p', '*test*.py'];
-        // run execution
-        const executionAdapter = new UnittestTestExecutionAdapter(configService, resultResolver, envVarsService);
-        const testRun = typeMoq.Mock.ofType<TestRun>();
-        testRun
-            .setup((t) => t.token)
-            .returns(
-                () =>
-                    ({
-                        onCancellationRequested: () => undefined,
-                    } as any),
-            );
-        let collectedOutput = '';
-        testRun
-            .setup((t) => t.appendOutput(typeMoq.It.isAny()))
-            .callback((output: string) => {
-                collectedOutput += output;
-                traceLog('appendOutput was called with:', output);
-            })
-            .returns(() => false);
-        await executionAdapter
-            .runTests(
-                workspaceUri,
-                ['test_even.TestNumbers.test_odd'],
-                TestRunProfileKind.Coverage,
-                testRun.object,
-                pythonExecFactory,
-            )
-            .finally(() => {
-                assert.ok(collectedOutput, 'expect output to be collected');
-            });
-    });
-    test('pytest coverage execution, small workspace', async () => {
-        // result resolver and saved data for assertions
-        resultResolver = new PythonResultResolver(testController, pytestProvider, workspaceUri);
-        resultResolver._resolveCoverage = (payload, _runInstance?) => {
-            assert.strictEqual(payload.cwd, rootPathCoverageWorkspace, 'Expected cwd to be the workspace folder');
-            assert.ok(payload.result, 'Expected results to be present');
-            const simpleFileCov = payload.result[`${rootPathCoverageWorkspace}/even.py`];
-            assert.ok(simpleFileCov, 'Expected test_simple.py coverage to be present');
-            // since only one test was run, the other test in the same file will have missed coverage lines
-            assert.strictEqual(simpleFileCov.lines_covered.length, 3, 'Expected 1 line to be covered in even.py');
-            assert.strictEqual(simpleFileCov.lines_missed.length, 1, 'Expected 3 lines to be missed in even.py');
-            assert.strictEqual(simpleFileCov.executed_branches, 1, 'Expected 1 branch to be executed in even.py');
-            assert.strictEqual(simpleFileCov.total_branches, 2, 'Expected 2 branches in even.py');
-        };
-        // set workspace to test workspace folder
-        workspaceUri = Uri.parse(rootPathCoverageWorkspace);
-        configService.getSettings(workspaceUri).testing.pytestArgs = [];
+            const run = async (name: string): Promise<FileCoverageMetrics> => {
+                const testId =
+                    provider === 'pytest'
+                        ? `${path.join(rootPathCoverageWorkspace, 'test_even.py')}::TestNumbers::test_${name}`
+                        : `test_even.TestNumbers.test_${name}`;
+                // Changing a test can trigger rediscovery and create new adapters between runs.
+                const resolver = new PythonResultResolver(testController, provider, uri);
+                let coverage: CoveragePayload | undefined;
+                resolver.resolveExecution = (payload) => {
+                    if ('coverage' in payload) {
+                        coverage = payload;
+                    }
+                };
+                const { executionAdapter } = createTestAdapters(
+                    provider,
+                    resolver,
+                    config.object,
+                    envVarsService,
+                    session,
+                );
+                await executionAdapter.runTests(
+                    uri,
+                    [testId],
+                    TestRunProfileKind.Coverage,
+                    testRun.object,
+                    pythonExecFactory,
+                );
+                assert.ok(coverage?.result, `Expected a coverage payload. Output: ${output}`);
+                assert.strictEqual(path.relative(uri.fsPath, coverage.cwd), '');
+                const result = Object.entries(coverage.result).find(
+                    ([file]) => path.relative(uri.fsPath, file) === 'even.py',
+                )?.[1];
+                assert.ok(result, `Expected coverage for even.py. Output: ${output}`);
+                return result;
+            };
 
-        // run pytest execution
-        const executionAdapter = new PytestTestExecutionAdapter(configService, resultResolver, envVarsService);
-        const testRun = typeMoq.Mock.ofType<TestRun>();
-        testRun
-            .setup((t) => t.token)
-            .returns(
-                () =>
-                    ({
-                        onCancellationRequested: () => undefined,
-                    } as any),
-            );
-        let collectedOutput = '';
-        testRun
-            .setup((t) => t.appendOutput(typeMoq.It.isAny()))
-            .callback((output: string) => {
-                collectedOutput += output;
-                traceLog('appendOutput was called with:', output);
-            })
-            .returns(() => false);
-        await executionAdapter
-            .runTests(
-                workspaceUri,
-                [`${rootPathCoverageWorkspace}/test_even.py::TestNumbers::test_odd`],
-                TestRunProfileKind.Coverage,
-                testRun.object,
-                pythonExecFactory,
-            )
-            .then(() => {
-                assert.ok(collectedOutput, 'expect output to be collected');
-            });
-    });
+            try {
+                assert.deepStrictEqual((await run('odd')).lines_missed, [7]);
+                assert.deepStrictEqual((await run('even')).lines_missed, [8]);
+                const original = fs.readFileSync(userFile.name);
+                assert.ok(original.length);
+
+                settings.accumulateCoverage = true;
+                const first = await run('odd');
+                assert.deepStrictEqual(first.lines_missed, [7]);
+                assert.strictEqual(first.executed_branches, 1);
+                const combined = await run('even');
+                assert.strictEqual(combined.lines_covered.length, 4);
+                assert.deepStrictEqual(combined.lines_missed, []);
+                assert.strictEqual(combined.executed_branches, 2);
+                assert.strictEqual(combined.total_branches, 2);
+                assert.deepStrictEqual(await run('even'), combined);
+
+                session.reset(uri);
+                assert.deepStrictEqual(await run('odd'), first);
+                assert.strictEqual(testEnv.COVERAGE_FILE, userFile.name);
+                assert.deepStrictEqual(fs.readFileSync(userFile.name), original);
+                assert.ok(output, 'Expected output from the test runner');
+            } finally {
+                session.dispose();
+                userFile.removeCallback();
+            }
+        }).timeout(TEST_TIMEOUT * 2);
+    }
+
     test('pytest execution adapter large workspace', async () => {
         // result resolver and saved data for assertions
         resultResolver = new PythonResultResolver(testController, pytestProvider, workspaceUri);

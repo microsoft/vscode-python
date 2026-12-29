@@ -120,6 +120,14 @@ export function registerTestCommands(serviceContainer: IServiceContainer): void 
                 },
             };
         }),
+        commandManager.registerCommand(constants.Commands.Tests_ResetCoverage, async () => {
+            const appShell = serviceContainer.get<IApplicationShell>(IApplicationShell);
+            const workspace = await selectTestWorkspace(appShell);
+            if (workspace) {
+                serviceContainer.get<ITestController>(ITestController).resetTestCoverage(workspace);
+                appShell.setStatusBarMessage(Testing.resetCoverage, 5000);
+            }
+        }),
         // Command: python.copyTestId - copies test ID to clipboard
         commandManager.registerCommand(constants.Commands.CopyTestId, async (testItem: TestItem) => {
             writeTestIdToClipboard(testItem);
@@ -218,6 +226,11 @@ export class UnitTestManagementService implements IExtensionActivationService {
         const interpreterService = this.serviceContainer.get<IInterpreterService>(IInterpreterService);
         this.disposableRegistry.push(
             this.workspaceService.onDidChangeConfiguration((e) => {
+                for (const workspace of this.workspaceService.workspaceFolders ?? []) {
+                    if (e.affectsConfiguration('python.testing.accumulateCoverage', workspace.uri)) {
+                        this.testController?.resetTestCoverage(workspace.uri);
+                    }
+                }
                 this.configChangeTrigger.trigger(e);
             }),
             interpreterService.onDidChangeInterpreter(async () => {
