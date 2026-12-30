@@ -222,6 +222,20 @@ suite('Native Python API', () => {
         assert.deepEqual(actual, [expectedBasicEnv]);
     });
 
+    test('Resolve a uv workspace environment as Venv', async () => {
+        const uvWorkspace = {
+            ...basicEnv,
+            executable: '/workspace/.venv/bin/python',
+            prefix: '/workspace/.venv',
+            kind: NativePythonEnvironmentKind.VenvUvWorkspace,
+        };
+        mockFinder.setup((f) => f.resolve(uvWorkspace.executable)).returns(() => Promise.resolve(uvWorkspace));
+
+        assert.strictEqual(NativePythonEnvironmentKind.VenvUvWorkspace, 'UvWorkspace');
+        const actual = await api.resolveEnv(uvWorkspace.executable);
+        assert.strictEqual(actual?.kind, PythonEnvKind.Venv);
+    });
+
     test('Conda environment with resolve', async () => {
         mockFinder
             .setup((f) => f.refresh())
