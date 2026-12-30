@@ -9,7 +9,7 @@ export function getPositionalArguments(
     optionsWithoutArguments: string[] = [],
 ): string[] {
     const nonPositionalIndexes: number[] = [];
-    args.forEach((arg, index) => {
+    for (const [index, arg] of args.entries()) {
         if (optionsWithoutArguments.indexOf(arg) !== -1) {
             nonPositionalIndexes.push(index);
         } else if (optionsWithArguments.indexOf(arg) !== -1) {
@@ -19,7 +19,16 @@ export function getPositionalArguments(
         } else if (optionsWithArguments.findIndex((item) => arg.startsWith(`${item}=`)) !== -1) {
             nonPositionalIndexes.push(index);
         } else if (arg.startsWith('-')) {
-            // Ok this is an unknown option, lets treat this as one without values.
+            // Only pytest knows how many values a plugin option takes. If its
+            // value could be a path, defer positional filtering to the plugin.
+            if (
+                !arg.includes('=') &&
+                !nonPositionalIndexes.includes(index) &&
+                index + 1 < args.length &&
+                !args[index + 1].startsWith('-')
+            ) {
+                return [];
+            }
             traceWarn(
                 `Unknown command line option passed into args parser for tests '${arg}'. Please report on https://github.com/Microsoft/vscode-python/issues/new`,
             );
@@ -31,7 +40,7 @@ export function getPositionalArguments(
             );
             nonPositionalIndexes.push(index);
         }
-    });
+    }
     return args.filter((_, index) => nonPositionalIndexes.indexOf(index) === -1);
 }
 

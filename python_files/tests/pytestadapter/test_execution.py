@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import subprocess
 import sys
 from typing import Any, Dict, List
 
@@ -20,6 +21,51 @@ from .helpers import (  # noqa: E402
     runner,
     runner_with_cwd,
 )
+
+
+def test_selected_ids_with_custom_options(tmp_path):
+    """Keep plugin values without running every configured test file."""
+    (tmp_path / "conftest.py").write_text(
+        "def pytest_addoption(parser):\n"
+        "    parser.addoption('--config_file', action='store')\n"
+        "    parser.addoption('--custom-flag', action='store_true')\n",
+        encoding="utf-8",
+    )
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_example.py").write_text(
+        "from pathlib import Path\n"
+        "def test_selected(pytestconfig):\n"
+        "    assert pytestconfig.getoption('--custom-flag')\n"
+        "    assert pytestconfig.getoption('--config_file') == 'app/config.json'\n"
+        "    Path('selected').touch()\n"
+        "def test_other():\n"
+        "    Path('other').touch()\n",
+        encoding="utf-8",
+    )
+    (tests / "test_another.py").write_text(
+        "def test_unselected():\n    from pathlib import Path\n    Path('other').touch()\n",
+        encoding="utf-8",
+    )
+    ids = tmp_path / "ids.txt"
+    ids.write_text("tests/test_example.py::test_selected\n", encoding="utf-8")
+    subprocess.run(
+        [
+            sys.executable,
+            os.fspath(script_dir.parent / "vscode_pytest" / "run_pytest_script.py"),
+            "--config_file",
+            "app/config.json",
+            "--custom-flag",
+            "tests/test_another.py",
+            "tests/test_example.py",
+        ],
+        env={**os.environ, "RUN_TEST_IDS_PIPE": os.fspath(ids), "TEST_RUN_PIPE": os.devnull},
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
+    assert (tmp_path / "selected").exists()
+    assert not (tmp_path / "other").exists()
 
 
 def test_config_file():

@@ -15,6 +15,7 @@ import {
     SpawnOptions,
 } from '../../../../client/common/process/types';
 import { createDeferred, Deferred } from '../../../../client/common/utils/async';
+import { removePositionalFoldersAndFiles } from '../../../../client/testing/testController/pytest/arguments';
 import { PytestTestExecutionAdapter } from '../../../../client/testing/testController/pytest/pytestExecutionAdapter';
 import { ITestDebugLauncher, LaunchOptions } from '../../../../client/testing/common/types';
 import * as util from '../../../../client/testing/testController/common/utils';
@@ -131,6 +132,14 @@ suite('pytest test execution adapter', () => {
         // assert
         sinon.assert.calledWithExactly(utilsWriteTestIdsFileStub, testIds);
     });
+    test('leaves plugin option values for pytest to parse when running selected tests', () => {
+        const args = ['--config_file', 'app/config.json', '--custom-flag', 'tests'];
+        assert.deepStrictEqual(removePositionalFoldersAndFiles([...args, '-k', 'expr']), args);
+        assert.deepStrictEqual(removePositionalFoldersAndFiles(['-s', 'tests']), ['-s']);
+        assert.deepStrictEqual(removePositionalFoldersAndFiles(['--plugin=value', 'tests']), ['--plugin=value']);
+        assert.deepStrictEqual(removePositionalFoldersAndFiles(['-n', '-1', 'tests']), ['-n', '-1']);
+    });
+
     test('pytest execution called with correct args', async () => {
         const deferred2 = createDeferred();
         const deferred3 = createDeferred();
