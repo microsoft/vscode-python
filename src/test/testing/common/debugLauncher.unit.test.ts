@@ -929,5 +929,44 @@ suite('Unit Tests - Debug Launcher', () => {
             await checkPromise;
             expect(resolved).to.be.true;
         });
+
+        (['pytest', 'unittest'] as TestProvider[]).forEach((testProvider) => {
+            test(`should add pipe env vars to launch config (${testProvider})`, async () => {
+                const options: LaunchOptions = {
+                    cwd: 'one/two/three',
+                    args: ['/one/two/three/testfile.py'],
+                    testProvider,
+                    runTestIdsPort: 'run-test-ids-pipe',
+                    pytestPort: 'test-run-pipe',
+                };
+
+                setupForProjectTests(options);
+                const { capturedConfigs } = setupDebugServiceWithSessionLifecycle();
+
+                await debugLauncher.launchDebugger(options);
+
+                expect(capturedConfigs).to.have.length(1);
+                expect(capturedConfigs[0].env).to.include({
+                    TEST_RUN_PIPE: 'test-run-pipe',
+                    RUN_TEST_IDS_PIPE: 'run-test-ids-pipe',
+                });
+            });
+
+            test(`should reject when pipe env vars are missing (${testProvider})`, async () => {
+                const options: LaunchOptions = {
+                    cwd: 'one/two/three',
+                    args: ['/one/two/three/testfile.py'],
+                    testProvider,
+                    pytestPort: 'test-run-pipe',
+                    pytestUUID: 'test-uuid',
+                };
+
+                setupForProjectTests(options);
+
+                await expect(debugLauncher.launchDebugger(options)).to.eventually.rejectedWith(
+                    'Missing value for debug setup',
+                );
+            });
+        });
     });
 });
