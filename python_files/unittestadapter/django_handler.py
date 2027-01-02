@@ -1,6 +1,7 @@
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License.
 
+import argparse
 import os
 import pathlib
 import subprocess
@@ -28,6 +29,31 @@ def override_argv(argv: List[str]) -> Generator:
         sys.argv = original_argv
 
 
+def _django_test_args(args: List[str], *, include_start_dir: bool) -> List[str]:
+    """Translate unittest discovery options while leaving Django's own options intact."""
+    # Translate bare -v in place. Moving an explicit -v can leave an option
+    # like --shuffle next to a selected test ID, which Django then reads as a seed.
+    args = args.copy()
+    for i, arg in enumerate(args):
+        if arg == "--":
+            break
+        if arg == "-v" and i + 1 < len(args):
+            value = args[i + 1]
+            if not value.startswith("-") or value[1:].isdigit():
+                continue  # Let Django validate explicit verbosity values.
+        if arg in ("-v", "--verbose"):
+            args[i] = "--verbosity=2"
+
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("-s", "--start-directory")
+    options, django_args = parser.parse_known_args(args)
+    # Django treats a directory as a test label. Adding it alongside selected
+    # IDs would run the whole directory.
+    if include_start_dir and options.start_directory not in (None, "."):
+        django_args.insert(0, options.start_directory)
+    return django_args
+
+
 def django_discovery_runner(manage_py_path: str, args: List[str]) -> None:
     # Attempt a small amount of validation on the manage.py path.
     if not pathlib.Path(manage_py_path).exists():
@@ -50,7 +76,7 @@ def django_discovery_runner(manage_py_path: str, args: List[str]) -> None:
             "test",
             "--testrunner=django_test_runner.CustomDiscoveryTestRunner",
         ]
-        command.extend(args)
+        command.extend(_django_test_args(args, include_start_dir=True))
         print("Running Django tests with command:", command)
 
         subprocess_discovery = subprocess.run(
@@ -93,7 +119,7 @@ def django_execution_runner(manage_py_path: str, test_ids: List[str], args: List
             str(manage_path),
             "test",
             "--testrunner=django_test_runner.CustomExecutionTestRunner",
-            *args,
+            *_django_test_args(args, include_start_dir=not test_ids),
             *test_ids,
         ]
         print(f"Django manage.py arguments: {manage_argv}")
